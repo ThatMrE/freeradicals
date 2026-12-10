@@ -188,3 +188,45 @@ test('no vulnerable css-what survives in the lockfile', () => {
     `the lockfile still resolves a vulnerable css-what: ${stale.join(', ')}`,
   );
 });
+
+/**
+ * The second override, and the reason it is scoped.
+ *
+ * `multimatch@8` — the newest there is — pins `minimatch@^10.2.2`, and every
+ * minimatch up to 11.0.7 is vulnerable, so this is the same dead end css-what
+ * was: no upstream release fixes it. `npm audit fix` loops on it forever.
+ *
+ * The override is written as `multimatch.minimatch` rather than a bare
+ * `minimatch` on purpose. eslint's chain carries its own `minimatch@^3`, which
+ * is outside the advisory, and a blanket override would drag that to 11 for no
+ * reason and every chance of breaking it. That distinction is invisible in the
+ * diff, so it is asserted here.
+ */
+test('minimatch is overridden only where it is vulnerable', () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(
+    pkg.overrides?.multimatch?.minimatch, '^11.0.8',
+    'the scoped minimatch override is gone; multimatch pulls a vulnerable 10.x without it',
+  );
+  assert.equal(
+    pkg.overrides?.minimatch, undefined,
+    'minimatch is overridden globally; that reaches eslint’s own 3.x, which is not vulnerable',
+  );
+});
+
+test('the lockfile keeps each minimatch on the version its parent needs', () => {
+  const lock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'));
+  const at = (path) => lock.packages?.[path]?.version;
+
+  const underMultimatch = at('node_modules/multimatch/node_modules/minimatch');
+  assert.ok(
+    underMultimatch && Number(underMultimatch.split('.')[0]) >= 11,
+    `multimatch resolves minimatch@${underMultimatch}, which is still vulnerable`,
+  );
+
+  const topLevel = at('node_modules/minimatch');
+  assert.ok(
+    topLevel && Number(topLevel.split('.')[0]) === 3,
+    `eslint’s minimatch moved to ${topLevel}; the override was meant to leave it alone`,
+  );
+});

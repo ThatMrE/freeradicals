@@ -29,10 +29,15 @@ POST='Smoke test post: the gate should open for a few minutes after this one lan
 
 mkdir -p "$ARTIFACTS"
 failures=0
+blocked=0   # whether the block screen ever came up; later checks are vacuous without it
 
 say()  { printf '\n== %s\n' "$*"; }
 ok()   { printf '   ok    %s\n' "$*"; }
 bad()  { printf '   FAIL  %s\n' "$*"; failures=$((failures + 1)); }
+# A check that cannot mean anything yet. Saying "ok" here is how a broken test
+# reports success: the first run of this script "passed" three checks after the
+# app had failed to start at all.
+skip() { printf '   skip  %s\n' "$*"; }
 shot() { adb exec-out screencap -p > "$ARTIFACTS/$1.png" 2>/dev/null || true; }
 
 resumed() { adb shell dumpsys activity activities | grep -m1 'mResumedActivity' || true; }
@@ -78,6 +83,10 @@ for node in re.finditer(r"<node[^>]*>", xml):
   adb shell input tap $point
 }
 
+# The default dump is the tail of a buffer full of system chatter, which on the
+# first run contained not one line about this app. Start from empty.
+adb logcat -c || true
+
 say "Installing"
 adb install -r -g "$APP_APK" > /dev/null
 adb install -r "$FIXTURE_APK" > /dev/null
@@ -96,21 +105,31 @@ adb shell appops get "$APP" SYSTEM_ALERT_WINDOW | grep -q allow \
   && ok 'display over other apps granted' || bad 'display over other apps was not granted'
 
 say "Starting the app"
-adb shell am start -W -n "$APP/.MainActivity" > /dev/null
+adb shell am start -W -n "$APP/.MainActivity" 2>&1 | sed 's/^/   /'
 # React Native has to boot, mirror the gate's state to native, and start the
-# watcher, before anything can be blocked.
-sleep 15
+# watcher. Poll rather than guess how long that takes on a cold emulator.
+service_up=0
+for _ in $(seq 1 30); do
+  if adb shell dumpsys activity services "$APP" | grep -q FeedGateService; then
+    service_up=1
+    break
+  fi
+  sleep 1
+done
 shot 01-app
-if adb shell dumpsys activity services "$APP" | grep -q FeedGateService; then
+if [ "$service_up" = 1 ]; then
   ok 'FeedGateService is running'
 else
   bad 'FeedGateService never started, so nothing can be blocked'
+  printf '   resumed activity: %s\n' "$(resumed)"
+  adb logcat -d -s AndroidRuntime:E ReactNativeJS:V ActivityManager:W | tail -30 | sed 's/^/   /'
 fi
 
 say "Opening a watched app while the gate is locked"
 adb shell am start -n "$FIXTURE_ACTIVITY" > /dev/null
 if wait_for_resumed "$BLOCK_ACTIVITY" 25; then
   ok 'the block screen covered the fixture'
+  blocked=1
 else
   bad "the fixture stayed in front: $(resumed)"
 fi
@@ -119,18 +138,31 @@ shot 02-blocked
 dump_ui block-screen
 
 say "What it says"
-if grep -qi 'post before you scroll' "$ARTIFACTS/block-screen.xml" 2>/dev/null; then
-  ok 'the block screen rendered its own copy'
+# Only the text the user can read, not the whole dump: a package name in an
+# attribute contains "instagram" whatever is on screen, which is how this
+# check first reported a pass over a launcher screenshot.
+on_screen=$(python3 -c '
+import html, re, sys
+xml = open(sys.argv[1], encoding="utf-8").read()
+print(" ".join(html.unescape(m) for m in re.findall(r"text=\"([^\"]+)\"", xml)))
+' "$ARTIFACTS/block-screen.xml" 2>/dev/null || true)
+if [ "$blocked" = 0 ]; then
+  skip 'nothing to read: the block screen never appeared'
 else
-  bad 'the block screen is up but its text did not render'
-fi
-if grep -qi 'instagram' "$ARTIFACTS/block-screen.xml" 2>/dev/null; then
-  ok 'it names the app it is blocking'
-else
-  bad 'it does not name the app it is blocking'
+  case "$(printf '%s' "$on_screen" | tr '[:upper:]' '[:lower:]')" in
+    *'post before you scroll'*) ok 'the block screen rendered its own copy' ;;
+    *) bad 'the block screen is up but its text did not render' ;;
+  esac
+  case "$(printf '%s' "$on_screen" | tr '[:upper:]' '[:lower:]')" in
+    *instagram*) ok 'it names the app it is blocking' ;;
+    *) bad 'it does not name the app it is blocking' ;;
+  esac
 fi
 
 say "Writing a post through it"
+if [ "$blocked" = 0 ]; then
+  skip 'no block screen to write into'
+else
 adb shell input text "${POST// /%s}"
 sleep 2
 dump_ui composed
@@ -147,20 +179,27 @@ if resumed | grep -q "$BLOCK_ACTIVITY"; then
 else
   ok 'posting dismissed the block screen'
 fi
+fi
 
 say "Opening the watched app again, inside the window it bought"
-adb shell am force-stop "$FIXTURE"
-adb shell am start -n "$FIXTURE_ACTIVITY" > /dev/null
-sleep 8
-shot 05-open
-if resumed | grep -q "$BLOCK_ACTIVITY"; then
-  bad 'the feed was blocked during an open window'
+if [ "$blocked" = 0 ]; then
+  skip 'no window was ever bought'
 else
-  ok 'an open window lets the feed through'
+  adb shell am force-stop "$FIXTURE"
+  adb shell am start -n "$FIXTURE_ACTIVITY" > /dev/null
+  sleep 8
+  shot 05-open
+  if resumed | grep -q "$BLOCK_ACTIVITY"; then
+    bad 'the feed was blocked during an open window'
+  else
+    ok 'an open window lets the feed through'
+  fi
 fi
 
 say "Logs"
-adb logcat -d -t 600 > "$ARTIFACTS/logcat.txt" 2>/dev/null || true
+adb logcat -d > "$ARTIFACTS/logcat.txt" 2>/dev/null || true
+adb logcat -d -s AndroidRuntime:E ReactNativeJS:V FreeRadicals:V ActivityManager:I \
+  > "$ARTIFACTS/logcat-app.txt" 2>/dev/null || true
 if grep -qE 'FATAL EXCEPTION' "$ARTIFACTS/logcat.txt"; then
   bad 'something crashed'
   grep -A15 'FATAL EXCEPTION' "$ARTIFACTS/logcat.txt" | head -25

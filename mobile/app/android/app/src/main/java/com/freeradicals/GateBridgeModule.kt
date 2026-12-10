@@ -80,6 +80,21 @@ class GateBridgeModule(private val context: ReactApplicationContext) :
         )
     }
 
+    /**
+     * Close the block screen. Posting buys a window, and the screen that took
+     * the post has no business still being there afterwards: without this the
+     * user posts, the gate opens, and they are left staring at the thing they
+     * just satisfied.
+     */
+    @ReactMethod
+    fun dismissBlockScreen() {
+        val activity = currentActivity
+        if (activity is BlockActivity) {
+            Log.i("FreeRadicals", "dismissBlockScreen")
+            activity.runOnUiThread { activity.finish() }
+        }
+    }
+
     @ReactMethod
     fun startWatching() {
         Log.i("FreeRadicals", "startWatching")

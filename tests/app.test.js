@@ -95,6 +95,7 @@ function calledNativeMethods() {
 const ANDROID_ONLY = [
   'getPermissions', 'openUsageAccessSettings', 'openOverlaySettings',
   'startWatching', 'stopWatching',
+  'dismissBlockScreen',
 ];
 const IOS_ONLY = ['isAuthorized', 'requestAuthorization', 'presentAppPicker'];
 

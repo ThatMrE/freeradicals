@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   DEFAULT_SETTINGS, PLATFORMS, createGate, createManualClock, createMemoryStorage,
@@ -193,4 +196,46 @@ test('the first push happens without waiting for anything to change', async () =
   await attachNativeMirror(gate, { setGateState: (s) => pushes.push(s) });
   assert.ok(pushes.length >= 1, 'a fresh install would leave native with no list at all');
   assert.ok(pushes[0].blockedApps.length > 0);
+});
+
+/**
+ * The storage adapter against the storage it actually gets.
+ *
+ * This one shipped wrong and no test here could see it: the adapter was
+ * written against AsyncStorage 1.x (multiGet, multiSet, multiRemove) while
+ * package.json pins 3.x, where those names do not exist. On a device the first
+ * read threw "undefined is not a function", the gate never loaded, nothing was
+ * ever saved, and the app looked fine — it just never remembered anything and,
+ * before the mirror learned to fail closed, never blocked anything either.
+ *
+ * A mock would have agreed with the adapter and proved nothing. The installed
+ * package's own type declarations are the authority.
+ */
+test('the storage adapter calls methods AsyncStorage actually has', () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const types = join(
+    root,
+    'mobile/app/node_modules/@react-native-async-storage/async-storage/lib/typescript/AsyncStorage.d.ts',
+  );
+  if (!existsSync(types)) {
+    // The app's dependencies are not installed here; nothing to check against.
+    return;
+  }
+
+  const declared = new Set(
+    [...readFileSync(types, 'utf8').matchAll(/^\s{4}(\w+)\(/gm)].map((m) => m[1]),
+  );
+  const used = new Set(
+    [...readFileSync(join(root, 'mobile/bridge/storage.js'), 'utf8')
+      .matchAll(/AsyncStorage\.(\w+)\(/g)].map((m) => m[1]),
+  );
+
+  assert.ok(used.size > 0, 'the adapter calls nothing at all, which cannot be right');
+  for (const method of used) {
+    assert.ok(
+      declared.has(method),
+      `storage.js calls AsyncStorage.${method}(), which this version does not have `
+      + `(it has: ${[...declared].join(', ')})`,
+    );
+  }
 });

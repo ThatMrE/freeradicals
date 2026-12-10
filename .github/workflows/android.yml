@@ -138,9 +138,12 @@ jobs:
 
       # A stand-in social app, which exists only to own the package name the
       # gate watches. See mobile/test-fixtures/README.md.
+      # Through its own wrapper, not the runner's gradle: the image ships
+      # Gradle 9.9, which dropped an internal API that AGP 8.x still uses, and
+      # a test fixture should not break because a runner image moved.
       - name: Build the fixture feed app
         working-directory: mobile/test-fixtures/fakefeed
-        run: gradle --no-daemon assembleDebug
+        run: ./gradlew --no-daemon assembleDebug
 
       # KVM is what makes an emulator usable on a runner rather than a slideshow.
       - name: Enable KVM

@@ -180,19 +180,43 @@ say "Writing a post through it"
 if [ "$blocked" = 0 ]; then
   skip 'no block screen to write into'
 else
+# `input text` types a character at a time and returns before the view has
+# caught up, so wait for the count on screen to stop moving rather than
+# guessing a sleep. The first run tapped while 11 characters were still in
+# flight.
 adb shell input text "${POST// /%s}"
+typed=''
+for _ in $(seq 1 15); do
+  sleep 1
+  dump_ui composed
+  now=$(grep -o 'text="[0-9]\+ / 25"' "$ARTIFACTS/composed.xml" 2>/dev/null | head -1)
+  [ -n "$now" ] && [ "$now" = "$typed" ] && break
+  typed="$now"
+done
+shot 03-written
+if [ -n "$typed" ]; then
+  ok "the composer counted what was typed: ${typed#text=\"}"
+else
+  bad 'the composer never showed a character count'
+fi
+
+# The soft keyboard covers the bottom of the screen, including the button —
+# the first run tapped a letter key at the button's coordinates. ESCAPE hides
+# the IME; BACK would reach the activity, which deliberately refuses it.
+adb shell input keyevent 111
 sleep 2
 dump_ui composed
-shot 03-written
 if tap_text 'post & open' composed; then
   ok 'tapped the post button'
 else
   bad 'could not find the post button on the block screen'
 fi
-sleep 8
+sleep 10
 shot 04-after-post
 if resumed | grep -q "$BLOCK_ACTIVITY"; then
   bad "the block screen is still up after posting: $(resumed)"
+  printf '   what the gate did with the post:\n'
+  adb logcat -d -s FreeRadicals:V ReactNativeJS:V | grep -E 'mirror|gate state' | tail -6 | sed 's/^/     /'
 else
   ok 'posting dismissed the block screen'
 fi

@@ -155,3 +155,36 @@ test('permissions stay minimal and justified', () => {
     'host access must stay enumerated, never a wildcard');
   assert.deepEqual(m.optional_host_permissions, ['*://*/*']);
 });
+
+/**
+ * The override that keeps a vulnerable transitive dependency out.
+ *
+ * `css-what` reaches this repo only through web-ext's linting chain
+ * (web-ext -> cheerio -> cheerio-select / css-select -> css-what), and every
+ * 6.x release is vulnerable while css-select still pins `^6.1.0`. There is no
+ * upstream release that resolves it: Dependabot gave up with
+ * `security_update_not_possible`. The override forces the patched major, which
+ * was checked selector-by-selector against the version it replaces.
+ *
+ * These two tests exist because an override is silent when it stops working:
+ * drop it, or let a future install reintroduce a 6.x, and nothing fails.
+ */
+test('css-what is overridden past the vulnerable 6.x line', () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(
+    pkg.overrides?.['css-what'], '^8.1.0',
+    'the css-what override is gone; web-ext pulls a vulnerable 6.x without it',
+  );
+});
+
+test('no vulnerable css-what survives in the lockfile', () => {
+  const lock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'));
+  const stale = Object.entries(lock.packages || {})
+    .filter(([path]) => /(^|\/)css-what$/.test(path))
+    .filter(([, meta]) => Number((meta.version || '0').split('.')[0]) < 8)
+    .map(([path, meta]) => `${path}@${meta.version}`);
+  assert.deepEqual(
+    stale, [],
+    `the lockfile still resolves a vulnerable css-what: ${stale.join(', ')}`,
+  );
+});

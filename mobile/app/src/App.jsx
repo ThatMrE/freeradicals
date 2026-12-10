@@ -3,6 +3,7 @@ import { SafeAreaView, StatusBar, StyleSheet } from 'react-native';
 
 import { useGate } from '../../bridge/useGate.js';
 import { gateBridge } from './native.js';
+import { useEnforcement } from './useEnforcement.js';
 import HomeScreen from './screens/HomeScreen.jsx';
 import SettingsScreen from './screens/SettingsScreen.jsx';
 import WriteScreen from './screens/WriteScreen.jsx';
@@ -18,6 +19,9 @@ import { theme } from './theme.js';
 export default function App() {
   const gate = useGate({ native: gateBridge });
   const [screen, setScreen] = useState('home');
+
+  // The gate decides; this is what makes the decision reach other apps.
+  useEnforcement();
 
   return (
     <SafeAreaView style={styles.root}>

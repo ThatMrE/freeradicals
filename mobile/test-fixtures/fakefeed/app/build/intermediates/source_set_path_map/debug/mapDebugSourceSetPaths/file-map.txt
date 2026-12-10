@@ -1,0 +1,8 @@
+com.freeradicals.fixture.app-pngs-0 /home/user/freeradicals/mobile/test-fixtures/fakefeed/app/build/generated/res/pngs/debug
+com.freeradicals.fixture.app-resValues-1 /home/user/freeradicals/mobile/test-fixtures/fakefeed/app/build/generated/res/resValues/debug
+com.freeradicals.fixture.app-updated_navigation_xml-2 /home/user/freeradicals/mobile/test-fixtures/fakefeed/app/build/generated/updated_navigation_xml/debug
+com.freeradicals.fixture.app-packageDebugResources-3 /home/user/freeradicals/mobile/test-fixtures/fakefeed/app/build/intermediates/incremental/debug/packageDebugResources/merged.dir
+com.freeradicals.fixture.app-packageDebugResources-4 /home/user/freeradicals/mobile/test-fixtures/fakefeed/app/build/intermediates/incremental/debug/packageDebugResources/stripped.dir
+com.freeradicals.fixture.app-debug-5 /home/user/freeradicals/mobile/test-fixtures/fakefeed/app/build/intermediates/merged_res/debug/mergeDebugResources
+com.freeradicals.fixture.app-debug-6 /home/user/freeradicals/mobile/test-fixtures/fakefeed/app/src/debug/res
+com.freeradicals.fixture.app-main-7 /home/user/freeradicals/mobile/test-fixtures/fakefeed/app/src/main/res

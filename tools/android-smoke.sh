@@ -148,6 +148,13 @@ else
   bad "the fixture stayed in front: $(resumed)"
   printf '   what the watcher saw:\n'
   adb logcat -d -s FreeRadicals:V | tail -15 | sed 's/^/     /'
+  # The watcher goes quiet for two different reasons — it declined to start,
+  # or it started and the usage-stats stream was empty — and the permissions
+  # are what separates them. Print them rather than leaving the next person to
+  # guess from an absence of log lines.
+  printf '   what the app was actually allowed:\n'
+  adb shell appops get "$APP" GET_USAGE_STATS 2>&1 | sed 's/^/     /'
+  adb shell appops get "$APP" SYSTEM_ALERT_WINDOW 2>&1 | sed 's/^/     /'
 fi
 sleep 2
 shot 02-blocked

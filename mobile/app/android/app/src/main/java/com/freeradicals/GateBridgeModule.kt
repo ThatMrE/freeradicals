@@ -99,8 +99,17 @@ class GateBridgeModule(private val context: ReactApplicationContext) :
 
     @ReactMethod
     fun startWatching() {
-        Log.i("FreeRadicals", "startWatching")
-        if (!hasUsageAccess() || !Settings.canDrawOverlays(context)) return
+        // Both booleans, not just the call: this used to log "startWatching"
+        // and then return without a word when a permission was missing, so a
+        // watcher that had declined to start looked exactly like one that had
+        // started and seen nothing.
+        val usage = hasUsageAccess()
+        val overlay = Settings.canDrawOverlays(context)
+        Log.i("FreeRadicals", "startWatching usageAccess=$usage overlay=$overlay")
+        if (!usage || !overlay) {
+            Log.w("FreeRadicals", "not watching: a permission is missing")
+            return
+        }
         FeedGateService.start(context)
     }
 

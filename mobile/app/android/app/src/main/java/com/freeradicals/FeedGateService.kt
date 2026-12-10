@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.util.Log
 
 /**
  * Watches which app is in the foreground and puts the block screen over the
@@ -34,6 +35,7 @@ class FeedGateService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var lastBlocked: String? = null
+    private var lastSeen: String? = null
 
     private val tick = object : Runnable {
         override fun run() {
@@ -60,6 +62,14 @@ class FeedGateService : Service() {
         if (foreground == null || foreground == packageName) return
 
         val watched = foreground in GateState.blockedApps(this)
+        // Logged once per app the watcher sees, not once a second: enough to
+        // answer "did it see the app, and what did it decide" from a bug report
+        // or a CI artifact, without filling the log.
+        if (foreground != lastSeen) {
+            lastSeen = foreground
+            Log.i(TAG, "foreground=$foreground watched=$watched open=${GateState.isOpen(this)} " +
+                "watching=${GateState.blockedApps(this).size} apps")
+        }
         if (!watched || GateState.isOpen(this)) {
             lastBlocked = null
             return
@@ -68,6 +78,7 @@ class FeedGateService : Service() {
         // One block screen per visit, not one per second.
         if (lastBlocked == foreground) return
         lastBlocked = foreground
+        Log.i(TAG, "blocking $foreground")
 
         startActivity(
             Intent(this, BlockActivity::class.java).apply {
@@ -123,6 +134,7 @@ class FeedGateService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        private const val TAG = "FreeRadicals"
         private const val POLL_MS = 1_000L
         private const val LOOKBACK_MS = 10_000L
         private const val NOTIFICATION_ID = 42

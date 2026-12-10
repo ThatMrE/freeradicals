@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
+import android.util.Log
 import androidx.core.content.edit
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -31,6 +32,11 @@ class GateBridgeModule(private val context: ReactApplicationContext) :
     /** Called from mobile/bridge/nativeMirror.js on every state change. */
     @ReactMethod
     fun setGateState(state: ReadableMap) {
+        Log.i(
+            "FreeRadicals",
+            "gate state: status=${state.getString("status")} " +
+                "apps=${state.getArray("blockedApps")?.size() ?: 0}",
+        )
         GateState.write(
             context,
             status = state.getString("status") ?: "locked",
@@ -76,6 +82,7 @@ class GateBridgeModule(private val context: ReactApplicationContext) :
 
     @ReactMethod
     fun startWatching() {
+        Log.i("FreeRadicals", "startWatching")
         if (!hasUsageAccess() || !Settings.canDrawOverlays(context)) return
         FeedGateService.start(context)
     }

@@ -40,7 +40,20 @@ bad()  { printf '   FAIL  %s\n' "$*"; failures=$((failures + 1)); }
 skip() { printf '   skip  %s\n' "$*"; }
 shot() { adb exec-out screencap -p > "$ARTIFACTS/$1.png" 2>/dev/null || true; }
 
-resumed() { adb shell dumpsys activity activities | grep -m1 'mResumedActivity' || true; }
+# What is in front. The field has been renamed more than once across Android
+# versions, and on API 34 the old grep matched nothing at all — which read as
+# "the fixture stayed in front" when the screen said otherwise.
+resumed() {
+  local out
+  out=$(adb shell dumpsys activity activities 2>/dev/null \
+    | grep -m1 -E 'mResumedActivity|topResumedActivity|ResumedActivity:' || true)
+  [ -n "$out" ] || out=$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)
+  printf '%s' "$out"
+}
+
+# An emulator under CI load throws up "isn't responding" dialogs, which sit in
+# front of whatever the test is looking at. Clear them before each look.
+settle() { adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1 || true; }
 
 # Poll rather than sleep: the watcher ticks once a second, so a fixed sleep is
 # either flaky or slow.
@@ -126,17 +139,21 @@ else
 fi
 
 say "Opening a watched app while the gate is locked"
+settle
 adb shell am start -n "$FIXTURE_ACTIVITY" > /dev/null
-if wait_for_resumed "$BLOCK_ACTIVITY" 25; then
+if wait_for_resumed "$BLOCK_ACTIVITY" 30; then
   ok 'the block screen covered the fixture'
   blocked=1
 else
   bad "the fixture stayed in front: $(resumed)"
+  printf '   what the watcher saw:\n'
+  adb logcat -d -s FreeRadicals:V | tail -15 | sed 's/^/     /'
 fi
 sleep 2
 shot 02-blocked
 dump_ui block-screen
 
+settle
 say "What it says"
 # Only the text the user can read, not the whole dump: a package name in an
 # attribute contains "instagram" whatever is on screen, which is how this

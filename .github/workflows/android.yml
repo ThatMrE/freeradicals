@@ -153,6 +153,20 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # Resolved here rather than inside the emulator step: that step's script
+      # runs through `sh -c`, where a line continuation turned out to swallow
+      # the second argument, and a missing APK should fail with a sentence
+      # rather than as a usage error from the script.
+      - name: Find the two APKs
+        run: |
+          app=$(find build -name '*.apk' | head -1)
+          fixture=mobile/test-fixtures/fakefeed/app/build/outputs/apk/debug/app-debug.apk
+          test -f "$app"     || { echo "no app APK in the downloaded artifact"; exit 1; }
+          test -f "$fixture" || { echo "the fixture did not build"; exit 1; }
+          echo "APP_APK=$app" >> "$GITHUB_ENV"
+          echo "FIXTURE_APK=$fixture" >> "$GITHUB_ENV"
+          ls -la "$app" "$fixture"
+
       - name: Run the smoke test
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -163,10 +177,7 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            tools/android-smoke.sh \
-              "$(find build -name '*.apk' | head -1)" \
-              mobile/test-fixtures/fakefeed/app/build/outputs/apk/debug/app-debug.apk
+          script: tools/android-smoke.sh "$APP_APK" "$FIXTURE_APK"
 
       # Screenshots of each step, the block screen's view hierarchy and logcat:
       # on a failure these say which half broke, and on a pass they are the

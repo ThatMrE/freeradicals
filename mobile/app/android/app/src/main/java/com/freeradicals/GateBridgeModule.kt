@@ -88,7 +88,9 @@ class GateBridgeModule(private val context: ReactApplicationContext) :
      */
     @ReactMethod
     fun dismissBlockScreen() {
-        val activity = currentActivity
+        // Through the React context: this class has the context it was built
+        // with, and `currentActivity` is that context's, not the module's.
+        val activity = context.currentActivity
         if (activity is BlockActivity) {
             Log.i("FreeRadicals", "dismissBlockScreen")
             activity.runOnUiThread { activity.finish() }

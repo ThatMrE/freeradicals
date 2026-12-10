@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   DEFAULT_SETTINGS, PLATFORMS, createGate, createManualClock, createMemoryStorage,
@@ -160,5 +163,79 @@ test('the resolved name is the one a person would use for the app', () => {
 test('an app we do not gate resolves to nothing rather than to a guess', () => {
   for (const unknown of ['com.some.other.app', '', null, undefined]) {
     assert.equal(platformForAppId(unknown), null);
+  }
+});
+
+/**
+ * The failure that looks like success.
+ *
+ * Native code blocks nothing until the gate pushes it a list. If loading the
+ * gate throws, and the push never happens, the watcher sits on an empty list
+ * and lets every app through — an app that looks installed, running and
+ * correct while enforcing nothing. It has to fail closed.
+ */
+test('a gate that cannot load still tells native to block everything', async () => {
+  const pushes = [];
+  const broken = {
+    subscribe: () => () => {},
+    load: () => Promise.reject(new Error('storage is gone')),
+  };
+
+  await attachNativeMirror(broken, { setGateState: (s) => pushes.push(s) })
+    .then(() => assert.fail('the rejection should reach the caller'), () => {});
+
+  assert.equal(pushes.length, 1, 'native was told nothing at all');
+  assert.equal(pushes[0].status, 'locked');
+  assert.equal(pushes[0].unlockedUntil, 0);
+  assert.equal(pushes[0].blockedApps.length, PLATFORMS.length, 'it let some apps through');
+});
+
+test('the first push happens without waiting for anything to change', async () => {
+  const { gate } = harness();
+  const pushes = [];
+  await attachNativeMirror(gate, { setGateState: (s) => pushes.push(s) });
+  assert.ok(pushes.length >= 1, 'a fresh install would leave native with no list at all');
+  assert.ok(pushes[0].blockedApps.length > 0);
+});
+
+/**
+ * The storage adapter against the storage it actually gets.
+ *
+ * This one shipped wrong and no test here could see it: the adapter was
+ * written against AsyncStorage 1.x (multiGet, multiSet, multiRemove) while
+ * package.json pins 3.x, where those names do not exist. On a device the first
+ * read threw "undefined is not a function", the gate never loaded, nothing was
+ * ever saved, and the app looked fine — it just never remembered anything and,
+ * before the mirror learned to fail closed, never blocked anything either.
+ *
+ * A mock would have agreed with the adapter and proved nothing. The installed
+ * package's own type declarations are the authority.
+ */
+test('the storage adapter calls methods AsyncStorage actually has', () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const types = join(
+    root,
+    'mobile/app/node_modules/@react-native-async-storage/async-storage/lib/typescript/AsyncStorage.d.ts',
+  );
+  if (!existsSync(types)) {
+    // The app's dependencies are not installed here; nothing to check against.
+    return;
+  }
+
+  const declared = new Set(
+    [...readFileSync(types, 'utf8').matchAll(/^\s{4}(\w+)\(/gm)].map((m) => m[1]),
+  );
+  const used = new Set(
+    [...readFileSync(join(root, 'mobile/bridge/storage.js'), 'utf8')
+      .matchAll(/AsyncStorage\.(\w+)\(/g)].map((m) => m[1]),
+  );
+
+  assert.ok(used.size > 0, 'the adapter calls nothing at all, which cannot be right');
+  for (const method of used) {
+    assert.ok(
+      declared.has(method),
+      `storage.js calls AsyncStorage.${method}(), which this version does not have `
+      + `(it has: ${[...declared].join(', ')})`,
+    );
   }
 });

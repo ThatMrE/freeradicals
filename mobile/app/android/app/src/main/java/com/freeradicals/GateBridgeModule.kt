@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
+import android.util.Log
 import androidx.core.content.edit
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -31,6 +32,11 @@ class GateBridgeModule(private val context: ReactApplicationContext) :
     /** Called from mobile/bridge/nativeMirror.js on every state change. */
     @ReactMethod
     fun setGateState(state: ReadableMap) {
+        Log.i(
+            "FreeRadicals",
+            "gate state: status=${state.getString("status")} " +
+                "apps=${state.getArray("blockedApps")?.size() ?: 0}",
+        )
         GateState.write(
             context,
             status = state.getString("status") ?: "locked",
@@ -74,9 +80,36 @@ class GateBridgeModule(private val context: ReactApplicationContext) :
         )
     }
 
+    /**
+     * Close the block screen. Posting buys a window, and the screen that took
+     * the post has no business still being there afterwards: without this the
+     * user posts, the gate opens, and they are left staring at the thing they
+     * just satisfied.
+     */
+    @ReactMethod
+    fun dismissBlockScreen() {
+        // Through the React context: this class has the context it was built
+        // with, and `currentActivity` is that context's, not the module's.
+        val activity = context.currentActivity
+        if (activity is BlockActivity) {
+            Log.i("FreeRadicals", "dismissBlockScreen")
+            activity.runOnUiThread { activity.finish() }
+        }
+    }
+
     @ReactMethod
     fun startWatching() {
-        if (!hasUsageAccess() || !Settings.canDrawOverlays(context)) return
+        // Both booleans, not just the call: this used to log "startWatching"
+        // and then return without a word when a permission was missing, so a
+        // watcher that had declined to start looked exactly like one that had
+        // started and seen nothing.
+        val usage = hasUsageAccess()
+        val overlay = Settings.canDrawOverlays(context)
+        Log.i("FreeRadicals", "startWatching usageAccess=$usage overlay=$overlay")
+        if (!usage || !overlay) {
+            Log.w("FreeRadicals", "not watching: a permission is missing")
+            return
+        }
         FeedGateService.start(context)
     }
 

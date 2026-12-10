@@ -13,6 +13,7 @@ on:
     paths:
       - 'mobile/**'
       - 'core/**'
+      - 'tools/android-smoke.sh'
       - '.github/workflows/android.yml'
   workflow_dispatch:
 
@@ -112,3 +113,99 @@ jobs:
           and is not a Play Store build. Android will ask you to allow installation from
           this source, and the app then needs usage access and display-over-other-apps,
           both granted by hand in Settings."
+
+  # Compiling is not working. This is the job that finds out whether the app
+  # blocks anything, by doing on an emulator what a person would do with a
+  # phone: grant the two special permissions, open a watched app, write a post,
+  # and watch the feed open.
+  # Compiling is not working. This is the job that finds out whether the app
+  # blocks anything, by doing on an emulator what a person would do with a
+  # phone: grant the two special permissions, open a watched app, write a post,
+  # and watch the feed open.
+  smoke:
+    name: Smoke test on an emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/app/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - run: npm ci
+        working-directory: mobile/app
+
+      # Its own build rather than the APK the other job published, because that
+      # one is arm only — right for a phone, useless on an x86_64 emulator,
+      # where React Native's native libraries simply fail to load and the app
+      # dies before its first frame. What gets tested should match the device
+      # under test.
+      - name: Build the app for the emulator
+        working-directory: mobile/app/android
+        run: ./gradlew --no-daemon assembleRelease -PreactNativeArchitectures=x86_64
+
+      # A stand-in social app, which exists only to own the package name the
+      # gate watches. See mobile/test-fixtures/README.md.
+      #
+      # Through its own wrapper, not the runner's gradle: the image ships
+      # Gradle 9.9, which dropped an internal API that AGP 8.x still uses, and
+      # a test fixture should not break because a runner image moved.
+      - name: Build the fixture feed app
+        working-directory: mobile/test-fixtures/fakefeed
+        run: ./gradlew --no-daemon assembleDebug
+
+      # KVM is what makes an emulator usable on a runner rather than a slideshow.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # Resolved here rather than inside the emulator step: that step's script
+      # runs through `sh -c`, where a line continuation turned out to swallow
+      # the second argument, and a missing APK should fail with a sentence
+      # rather than as a usage error from the script.
+      - name: Find the two APKs
+        run: |
+          app=mobile/app/android/app/build/outputs/apk/release/app-release.apk
+          fixture=mobile/test-fixtures/fakefeed/app/build/outputs/apk/debug/app-debug.apk
+          test -f "$app"     || { echo "the app did not build"; exit 1; }
+          test -f "$fixture" || { echo "the fixture did not build"; exit 1; }
+          unzip -l "$app" | grep -oE 'lib/[a-z0-9_-]+' | sort -u
+          echo "APP_APK=$app" >> "$GITHUB_ENV"
+          echo "FIXTURE_APK=$fixture" >> "$GITHUB_ENV"
+
+      - name: Run the smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: tools/android-smoke.sh "$APP_APK" "$FIXTURE_APK"
+
+      # Screenshots of each step, the block screen's view hierarchy and logcat:
+      # on a failure these say which half broke, and on a pass they are the
+      # closest thing to a photograph of the app working.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ github.sha }}
+          path: smoke-artifacts
+          retention-days: 14
+          if-no-files-found: warn
+

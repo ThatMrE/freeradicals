@@ -1,0 +1,25 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'com.freeradicals.fixture'
+    compileSdk 36
+
+    defaultConfig {
+        // The whole point of the fixture: Free Radicals gates this package, and
+        // nothing on an emulator otherwise owns it.
+        applicationId 'com.instagram.android'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '1.0-fixture'
+    }
+
+    buildTypes {
+        debug { signingConfig signingConfigs.debug }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

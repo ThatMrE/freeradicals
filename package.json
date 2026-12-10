@@ -27,7 +27,7 @@
   "devDependencies": {
     "@babel/parser": "^8.0.4",
     "esbuild": "^0.28.2",
-    "playwright": "^1.56.1",
+    "playwright": "^1.65.2",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "react-native-web": "^0.21.2",

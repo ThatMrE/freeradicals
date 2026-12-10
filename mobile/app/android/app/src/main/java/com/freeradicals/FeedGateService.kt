@@ -1,5 +1,6 @@
 package com.freeradicals
 
+import android.app.AppOpsManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -13,6 +14,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.Process
+import android.util.Log
 
 /**
  * Watches which app is in the foreground and puts the block screen over the
@@ -34,6 +37,8 @@ class FeedGateService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var lastBlocked: String? = null
+    private var lastSeen: String? = null
+    private var lastComplained = 0L
 
     private val tick = object : Runnable {
         override fun run() {
@@ -57,9 +62,31 @@ class FeedGateService : Service() {
     /** The entire decision, once a second. */
     private fun evaluate() {
         val foreground = foregroundPackage()
-        if (foreground == null || foreground == packageName) return
+        // Seeing nothing is not the same as seeing something harmless, and the
+        // difference is invisible unless the watcher says so. A CI run once
+        // polled for 36 seconds against a feed that was plainly on screen and
+        // left not one line in the log to say why: usage access was not in
+        // force, so the event stream was empty rather than wrong. Say it, at
+        // most once every ten seconds, with the permission that decides it.
+        if (foreground == null) {
+            val now = System.currentTimeMillis()
+            if (now - lastComplained > COMPLAIN_MS) {
+                lastComplained = now
+                Log.w(TAG, "no foreground app visible: usageAccess=${hasUsageAccess()}")
+            }
+            return
+        }
+        if (foreground == packageName) return
 
         val watched = foreground in GateState.blockedApps(this)
+        // Logged once per app the watcher sees, not once a second: enough to
+        // answer "did it see the app, and what did it decide" from a bug report
+        // or a CI artifact, without filling the log.
+        if (foreground != lastSeen) {
+            lastSeen = foreground
+            Log.i(TAG, "foreground=$foreground watched=$watched open=${GateState.isOpen(this)} " +
+                "watching=${GateState.blockedApps(this).size} apps")
+        }
         if (!watched || GateState.isOpen(this)) {
             lastBlocked = null
             return
@@ -68,6 +95,7 @@ class FeedGateService : Service() {
         // One block screen per visit, not one per second.
         if (lastBlocked == foreground) return
         lastBlocked = foreground
+        Log.i(TAG, "blocking $foreground")
 
         startActivity(
             Intent(this, BlockActivity::class.java).apply {
@@ -77,9 +105,22 @@ class FeedGateService : Service() {
         )
     }
 
+    /**
+     * The event stream first, and the aggregate as a backstop.
+     *
+     * `queryEvents` is the precise answer, but it is not always a complete
+     * one: shortly after boot, or after the usage-stats store has been reset,
+     * the window can come back empty while the aggregate still knows which app
+     * was last in front. Asking only the stream meant a watcher that was
+     * running, permitted and polling, and still blocked nothing.
+     */
     private fun foregroundPackage(): String? {
         val usage = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val now = System.currentTimeMillis()
+        return resumedFromEvents(usage, now) ?: recentlyUsed(usage, now)
+    }
+
+    private fun resumedFromEvents(usage: UsageStatsManager, now: Long): String? {
         val events = usage.queryEvents(now - LOOKBACK_MS, now)
         val event = UsageEvents.Event()
         var last: String? = null
@@ -88,6 +129,31 @@ class FeedGateService : Service() {
             if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) last = event.packageName
         }
         return last
+    }
+
+    /**
+     * The most recently used app, and only if it was used just now: a stale
+     * entry would block a feed nobody opened, which is worse than missing one.
+     */
+    private fun recentlyUsed(usage: UsageStatsManager, now: Long): String? =
+        usage.queryUsageStats(UsageStatsManager.INTERVAL_BEST, now - FALLBACK_MS, now)
+            ?.filter { it.lastTimeUsed >= now - FALLBACK_MS }
+            ?.maxByOrNull { it.lastTimeUsed }
+            ?.packageName
+
+    private fun hasUsageAccess(): Boolean {
+        val ops = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ops.unsafeCheckOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName,
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            ops.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName,
+            )
+        }
+        return mode == AppOpsManager.MODE_ALLOWED
     }
 
     private fun startAsForeground() {
@@ -123,8 +189,11 @@ class FeedGateService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        private const val TAG = "FreeRadicals"
         private const val POLL_MS = 1_000L
         private const val LOOKBACK_MS = 10_000L
+        private const val FALLBACK_MS = 60_000L
+        private const val COMPLAIN_MS = 10_000L
         private const val NOTIFICATION_ID = 42
         private const val CHANNEL = "freeradicals.gate"
         private const val ACTION_REFRESH = "com.freeradicals.REFRESH"

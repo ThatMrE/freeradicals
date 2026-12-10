@@ -1,0 +1,6 @@
+// A stand-in for a social app, so the gate can be tested without installing a
+// real one. It claims the package name the registry watches for and nothing
+// else: no network, no accounts, no data. See mobile/test-fixtures/README.md.
+plugins {
+    id 'com.android.application' version '8.13.0' apply false
+}

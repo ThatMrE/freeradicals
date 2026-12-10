@@ -1,11 +1,11 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Linking, SafeAreaView, StatusBar, StyleSheet } from 'react-native';
 
 import { getPlatform } from '../../../core/index.js';
 import { composeIntent } from '../../bridge/appIds.js';
 import { BlockScreen } from '../../bridge/BlockScreen.jsx';
 import { useGate } from '../../bridge/useGate.js';
-import { gateBridge } from './native.js';
+import { android, gateBridge } from './native.js';
 import { theme } from './theme.js';
 
 /**
@@ -18,6 +18,13 @@ import { theme } from './theme.js';
  */
 export default function BlockOnly(props) {
   const gate = useGate({ native: gateBridge });
+
+  // The post bought a window, so this screen's job is done. Native closes the
+  // activity rather than JavaScript hiding its own contents, so the user lands
+  // back in the app they opened instead of on a blank block screen.
+  useEffect(() => {
+    if (gate.snapshot.status === 'unlocked') android.dismissBlockScreen();
+  }, [gate.snapshot.status]);
 
   return (
     <SafeAreaView style={styles.root}>

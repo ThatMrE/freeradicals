@@ -46,7 +46,37 @@ export function gateStateFor(snapshot, os = 'android') {
  * @param {'android'|'ios'} os
  */
 export function attachNativeMirror(gate, native, os = 'android') {
-  const push = (snapshot) => native.setGateState(gateStateFor(snapshot, os));
+  const push = (snapshot) => {
+    const state = gateStateFor(snapshot, os);
+    // Visible in logcat as a ReactNativeJS line, next to what the watcher
+    // logs: between the two you can tell whether the gate never pushed or
+    // native never heard it.
+    console.log(`[free radicals] mirror -> ${state.status}, ${state.blockedApps.length} apps`);
+    native.setGateState(state);
+  };
   gate.subscribe(push);
-  return gate.load().then((snapshot) => { push(snapshot); return snapshot; });
+
+  return gate.load().then(push_ok, push_failed);
+
+  function push_ok(snapshot) {
+    push(snapshot);
+    return snapshot;
+  }
+
+  /**
+   * Storage failed, so the gate has no idea what it should be doing — and
+   * native code is sitting on an empty block list, which lets everything
+   * through. Fail closed instead: locked, no window, every app the registry
+   * knows. An error here used to be silent, and silence looked exactly like a
+   * working app that blocked nothing.
+   */
+  function push_failed(error) {
+    console.warn(`[free radicals] could not load the gate: ${error && error.message}`);
+    native.setGateState({
+      status: 'locked',
+      unlockedUntil: 0,
+      blockedApps: blockedAppIds(undefined, os),
+    });
+    throw error;
+  }
 }

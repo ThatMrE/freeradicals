@@ -95,6 +95,7 @@ function calledNativeMethods() {
 const ANDROID_ONLY = [
   'getPermissions', 'openUsageAccessSettings', 'openOverlaySettings',
   'startWatching', 'stopWatching',
+  'dismissBlockScreen',
 ];
 const IOS_ONLY = ['isAuthorized', 'requestAuthorization', 'presentAppPicker'];
 
@@ -274,4 +275,53 @@ test('identifiers agree between the app and the release config', () => {
     'Android applicationId disagrees with release.config.json');
   assert.ok(pbx.includes(config.ios.bundleId),
     'iOS bundle id disagrees with release.config.json');
+});
+
+/**
+ * The other direction of the bridge, and the one that fails in silence.
+ *
+ * A native method that exists, compiles, is registered and is never called is
+ * invisible to every other check here and to the compiler: the app runs, the
+ * screens work, and the capability simply never happens. That is how
+ * `startWatching` shipped — the service that does the blocking had nothing to
+ * start it, so a correctly installed app with both permissions granted blocked
+ * nothing at all.
+ *
+ * The check is two hops, because native.js renames as it wraps: find the
+ * wrapper whose body calls `Native.<method>()`, then look for a call to that
+ * wrapper somewhere other than native.js itself.
+ */
+test('every native method the Android module exports is reachable from the app', () => {
+  const kotlin = read('mobile/app/android/app/src/main/java/com/freeradicals/GateBridgeModule.kt');
+  const exported = [...kotlin.matchAll(/@ReactMethod\s+fun (\w+)/g)].map((m) => m[1]);
+
+  const source = read('mobile/app/src/native.js');
+  const ast = parse(source, { sourceType: 'module', plugins: ['jsx'] });
+  const wrappers = [];
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if ((node.type === 'ObjectMethod' || node.type === 'ClassMethod') && node.key?.name) {
+      wrappers.push({ name: node.key.name, body: source.slice(node.start, node.end) });
+    }
+    for (const key of Object.keys(node)) {
+      const value = node[key];
+      if (Array.isArray(value)) value.forEach(walk);
+      else if (value && typeof value.type === 'string') walk(value);
+    }
+  };
+  walk(ast.program);
+
+  const callers = SOURCES
+    .filter((file) => !file.endsWith(join('src', 'native.js')))
+    .map((file) => readFileSync(file, 'utf8'))
+    .join('\n');
+
+  for (const method of exported) {
+    const wrapper = wrappers.find((w) => w.body.includes(`Native.${method}(`));
+    assert.ok(wrapper, `GateBridgeModule exports ${method}() and native.js never calls it`);
+    assert.ok(
+      new RegExp(`\\.${wrapper.name}\\s*\\(`).test(callers),
+      `GateBridgeModule exports ${method}(), wrapped as ${wrapper.name}(), which nothing in the app calls`,
+    );
+  }
 });

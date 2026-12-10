@@ -52,6 +52,10 @@ export const android = {
     if (Platform.OS !== 'android' || !Native) return;
     Native.openOverlaySettings();
   },
+  dismissBlockScreen() {
+    if (Platform.OS !== 'android' || !Native) return;
+    Native.dismissBlockScreen();
+  },
   startWatching() {
     if (Platform.OS !== 'android' || !Native) return;
     Native.startWatching();

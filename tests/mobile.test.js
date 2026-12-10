@@ -162,3 +162,35 @@ test('an app we do not gate resolves to nothing rather than to a guess', () => {
     assert.equal(platformForAppId(unknown), null);
   }
 });
+
+/**
+ * The failure that looks like success.
+ *
+ * Native code blocks nothing until the gate pushes it a list. If loading the
+ * gate throws, and the push never happens, the watcher sits on an empty list
+ * and lets every app through — an app that looks installed, running and
+ * correct while enforcing nothing. It has to fail closed.
+ */
+test('a gate that cannot load still tells native to block everything', async () => {
+  const pushes = [];
+  const broken = {
+    subscribe: () => () => {},
+    load: () => Promise.reject(new Error('storage is gone')),
+  };
+
+  await attachNativeMirror(broken, { setGateState: (s) => pushes.push(s) })
+    .then(() => assert.fail('the rejection should reach the caller'), () => {});
+
+  assert.equal(pushes.length, 1, 'native was told nothing at all');
+  assert.equal(pushes[0].status, 'locked');
+  assert.equal(pushes[0].unlockedUntil, 0);
+  assert.equal(pushes[0].blockedApps.length, PLATFORMS.length, 'it let some apps through');
+});
+
+test('the first push happens without waiting for anything to change', async () => {
+  const { gate } = harness();
+  const pushes = [];
+  await attachNativeMirror(gate, { setGateState: (s) => pushes.push(s) });
+  assert.ok(pushes.length >= 1, 'a fresh install would leave native with no list at all');
+  assert.ok(pushes[0].blockedApps.length > 0);
+});

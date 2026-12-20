@@ -16,7 +16,11 @@ Every model is named by a **spec**:
 | `gemini-oai` | Gemini through Google's OpenAI-compatible endpoint (Bearer key) |
 
 Run `python3 <base dir>/llm.py --list` first when unsure: it prints every provider,
-its default model, and whether its key is set.
+its default model, and whether its key is set. In a cloud session a key can sit in the
+network proxy, which `--list` cannot see, so it says "via proxy, if saved". Add `--check`
+to find out: it sends each provider one free models-list request (no tokens) and reports
+"key accepted" or "no key saved in the proxy". "Key accepted" does not prove the account
+has credits.
 
 ## Shell: second opinions and comparisons
 

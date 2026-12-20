@@ -149,18 +149,60 @@ def ready():
             if p.get("key_env") and os.environ.get(p["key_env"]) and default_model(n, p)]
 
 
-def catalog(current=None):
-    """The table behind `--list` and `/models`."""
+def check_key(name, cfg=None, timeout=15):
+    """Ask the provider's free models endpoint whether its key works. Spends no tokens.
+    Through a proxy this is the only way to tell a saved key from a missing one."""
+    cfg = cfg if cfg is not None else registry()[0][name]
+    env = cfg.get("key_env")
+    try:
+        key = _key(env)
+    except MissingKey:
+        return "missing"
+    if cfg["api"] == "anthropic":
+        url, headers = "https://api.anthropic.com/v1/models", {"x-api-key": key, "anthropic-version": "2023-06-01"}
+    else:
+        base = os.getenv(_env(name, "_BASE_URL")) or cfg.get("base_url") or PROVIDERS["gemini-oai"]["base_url"]
+        if cfg["api"] == "gemini":                   # the Bearer door, which a proxy can fill
+            base = PROVIDERS["gemini-oai"]["base_url"]
+        # OpenRouter's model list is public, so it would pass with any key: ask about the key itself
+        url = base.rstrip("/") + ("/key" if "openrouter.ai" in base else "/models")
+        headers = {"authorization": f"Bearer {key}"} if key else {}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout):
+            return "key accepted" if env else "running"
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            return "no key saved in the proxy" if key == PROXY_PLACEHOLDER else f"key rejected ({e.code})"
+        return f"HTTP {e.code}"
+    except (urllib.error.URLError, OSError) as e:
+        return "not running" if not env else f"unreachable ({getattr(e, 'reason', e)})"
+
+
+def catalog(current=None, check=False):
+    """The table behind `--list` and `/models`. check=True tests every key (see check_key)."""
     providers, aliases = registry()
+    checks = {}
+    if check:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(len(providers)) as pool:
+            checks = dict(zip(providers, pool.map(lambda n: check_key(n, providers[n]), providers)))
     rows = []
     for n, p in providers.items():
         model = default_model(n, p) or f"(none: use {n}:<model-id>)"
         env = p.get("key_env")
+        # Without check, "via proxy" only means the proxy would be asked: nothing here can see
+        # which network secrets were saved, so say so instead of implying the key exists.
         key = ("no key needed" if not env else f"{env} set" if os.environ.get(env)
-               else f"{env} via proxy" if _via_proxy(env) else f"{env} MISSING")
+               else f"{env} via proxy, if saved" if _via_proxy(env) else f"{env} MISSING")
+        if check and checks[n] != "missing":
+            key = (f"{env} set" if env and os.environ.get(env) else f"{env} via proxy" if env
+                   else "no key needed") + f": {checks[n]}"
         rows.append(f"{'*' if n == current else ' '} {n:<11} {model:<36} {key}")
     for a, v in aliases.items():
         rows.append(f"  {a:<11} -> {v if isinstance(v, str) else v['model']}")
+    if not check and any(_via_proxy(p.get("key_env")) and not os.environ.get(p.get("key_env") or "")
+                         for p in providers.values() if p.get("key_env")):
+        rows.append("\n(--check tests each key with a free request, to see which ones the proxy has)")
     return "\n".join(rows)
 
 
@@ -479,16 +521,18 @@ def main(argv=None):
   llm.py grok,gemini,openai:<model-id> "Which is faster, X or Y?"   (in parallel)
   git diff | llm.py deepseek -s "Review this diff for bugs"
   llm.py --list                          providers, default models, key status
+  llm.py --list --check                  also test each key (free models-list request)
   llm.py --install-skill ~/code/myrepo   vendor the skill into another repo""")
     ap.add_argument("models", nargs="?", help="model spec, or a comma list: grok | gemini | openai:<model-id> | ollama:<model> | alias")
     ap.add_argument("prompt", nargs="*", help="the prompt; omit or '-' to read stdin")
     ap.add_argument("-s", "--system", default="", help="system prompt")
     ap.add_argument("--json", action="store_true", help="print {spec: text or {error}} as JSON")
     ap.add_argument("--list", action="store_true", help="list providers and key status")
+    ap.add_argument("--check", action="store_true", help="with --list: test each key with a free request")
     ap.add_argument("--install-skill", metavar="REPO", help="copy the other-models skill into REPO/.claude/skills/")
     a = ap.parse_args(argv)
-    if a.list:
-        print(catalog()); return 0
+    if a.list or a.check:
+        print(catalog(check=a.check)); return 0
     if a.install_skill:
         print(f"installed: {install_skill(a.install_skill)}\ncommit it, and Claude Code sessions there can use it"); return 0
     if not a.models:

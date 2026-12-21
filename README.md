@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/ThatMrE/freeradicals/actions/workflows/ci.yml/badge.svg)](https://github.com/ThatMrE/freeradicals/actions/workflows/ci.yml)
 
+**Live:** [free-radicals.netlify.app](https://free-radicals.netlify.app)
+
 **Social feeds stay closed until you publish something.** Writing a post buys
 you a timed window. When the timer hits zero the feed closes, and the next
 window costs another post.
@@ -114,13 +116,40 @@ two Screen Time extension targets. The unit tests still cover parsing, import
 resolution and the JavaScript↔native method contract, because those failures
 are silent rather than loud. Full guide: [mobile/README.md](mobile/README.md).
 
+## Architecture
+
+The rules live in `core/` and import nothing — no DOM, no `chrome.*`, no React
+Native. A test fails the build if that changes. Two shells sit on top of the
+same gate:
+
+- `extension/` is the browser extension: Chrome, Edge, and Firefox from one
+  tree, plus a Safari-ready package. The service worker is the only writer.
+  Tabs, the popup, and the options page read `chrome.storage` and re-render.
+- `mobile/` is the React Native app. Android watches the foreground app and
+  draws the block screen over it. iOS cannot overlay another app, so it uses
+  Screen Time instead. Native code only needs the window's end timestamp.
+
+An open window is `{ startedAt, endsAt, durationMs }`, priced once when the
+post is submitted. Nothing counts down, so a killed service worker, a tab that
+was asleep, and a phone with no JavaScript running all give the same answer.
+Blocking is one attribute on `<html>` plus a stylesheet — feeds re-render too
+fast for DOM surgery to win.
+
+Adding a network is one record in `core/platforms.js` and `npm run build`.
+The longer version, including the state machine and what the obvious cheats
+do, is [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ## Development
+
+The unpacked extension needs no build. These commands are for tests, store
+packages, and the landing page Netlify publishes.
 
 ```bash
 npm ci                # dev dependencies only; the extension itself ships none
-npm test              # 131 unit tests
+npm test              # unit tests
 npm run test:e2e      # loads the extension into real Chromium and drives it
 npm run build         # manifests, icons, and a package per browser
+npm run build:site    # what Netlify runs: packages, privacy page, downloads
 npm run preflight     # everything, in the order CI runs it
 ```
 
@@ -169,3 +198,7 @@ see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 You can disable this extension in about three clicks, and that is on purpose.
 It is a speed bump between the reflex and the feed, not a lock. A tool that
 fights its owner gets uninstalled by the end of the week.
+
+## License
+
+[MIT](LICENSE). Copyright 2026 Elliot Roth.

@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Social feeds stay closed until you publish something. Posting buys a timed window.",
   "scripts": {
-    "test": "node --test tests/core.test.js tests/platforms.test.js tests/package.test.js tests/mobile.test.js tests/app.test.js tests/portability.test.js tests/store.test.js",
+    "test": "node --test tests/core.test.js tests/platforms.test.js tests/package.test.js tests/mobile.test.js tests/app.test.js tests/portability.test.js tests/prompts.test.js tests/store.test.js",
     "test:e2e": "node tests/extension.e2e.mjs",
     "preflight": "node tools/preflight.mjs",
     "preflight:mobile": "node tools/preflight.mjs --mobile",
@@ -37,6 +37,7 @@
     "css-what": "^8.1.0",
     "multimatch": {
       "minimatch": "^11.0.8"
-    }
+    },
+    "parse5": "^8.1.1"
   }
 }

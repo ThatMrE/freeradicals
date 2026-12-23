@@ -259,16 +259,30 @@ test('parse5 is overridden past the line with the DoS advisory', () => {
   assert.equal(pkg.overrides?.parse5, '^8.1.1');
 });
 
-// NOT overridden on purpose, and this records why so nobody spends an evening
-// rediscovering it: the domutils advisories cap at <=4.0.2 and the first fixed
-// release is 4.1.x, but domutils 4 drops `isTag` from the default adapter and
-// the css-select pinned under cheerio still calls it. Installing the override
-// makes addons-linter die with "adapter.isTag is not a function", which trades
-// a dev-only parser DoS for a release gate that cannot lint at all. If this
-// ever becomes overridable, it will be because cheerio's chain moved to
-// domutils 4 — check that first.
+// NOT overridden on purpose. Two attempts, both recorded here so nobody spends
+// an evening rediscovering them:
+//
+//   1. domutils alone. The advisories cap at <=4.0.2 and the first fixed
+//      release is 4.1.x, so it reads like a one-line fix. domutils 4 drops
+//      `isTag` from the default adapter and the css-select under cheerio still
+//      calls it: addons-linter dies with "adapter.isTag is not a function".
+//   2. domutils 4 + css-select 7, since css-select 7 is the first to ask for
+//      domutils ^4.0.2. It gets one layer further and then dies with
+//      "css_select_1._compileToken is not a function": css-select 7 dropped the
+//      internal that cheerio-select 2.1.0 imports, and 2.1.0 is the latest
+//      cheerio-select there is — it still declares css-select ^5.1.0.
+//
+// So the whole published cheerio stack (cheerio 1.2.0 -> cheerio-select 2.1.0
+// -> css-select ^5 -> domutils ^3) sits on the vulnerable line, and no
+// combination of released versions moves addons-linter off it. Overriding
+// trades a DoS in a parser that only ever reads our own extension for a release
+// gate that cannot lint at all. When this does become fixable it will be
+// because cheerio-select published a release taking css-select 7 — check that
+// first, then re-try attempt 2.
 test('domutils is left alone until its consumers can take version 4', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.overrides?.domutils, undefined,
     'overriding domutils to 4.x breaks addons-linter — see the comment above');
+  assert.equal(pkg.overrides?.['css-select'], undefined,
+    'css-select 7 breaks cheerio-select — see the comment above');
 });

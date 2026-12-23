@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -229,4 +229,60 @@ test('the lockfile keeps each minimatch on the version its parent needs', () => 
     topLevel && Number(topLevel.split('.')[0]) === 3,
     `eslint’s minimatch moved to ${topLevel}; the override was meant to leave it alone`,
   );
+});
+
+// A test file that nothing runs is worse than no test file: it reports green
+// from the editor and never runs in CI. The test script names its files one by
+// one, so a new file is silently orphaned until someone remembers. This caught
+// tests/prompts.test.js on the commit that added it.
+test('npm test runs every test file in tests/', () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  const script = pkg.scripts.test;
+  const files = readdirSync(new URL('./', import.meta.url))
+    .filter((name) => name.endsWith('.test.js'));
+
+  assert.ok(files.length > 0, 'no test files found at all');
+  for (const name of files) {
+    assert.ok(
+      script.includes(`tests/${name}`),
+      `tests/${name} exists but npm test never runs it — add it to the test script`,
+    );
+  }
+});
+
+// parse5's DoS advisory (GHSA-wp8c-jm64-5g84, <8.1.1) reaches us only through
+// addons-linter's cheerio. npm's own suggested fix was to downgrade web-ext
+// 10.9.0 -> 6.8.0; 8.1.1 is a real release, so an override is the smaller move.
+// Verified: AMO lint over a built Firefox package still passes on 8.1.1.
+test('parse5 is overridden past the line with the DoS advisory', () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(pkg.overrides?.parse5, '^8.1.1');
+});
+
+// NOT overridden on purpose. Two attempts, both recorded here so nobody spends
+// an evening rediscovering them:
+//
+//   1. domutils alone. The advisories cap at <=4.0.2 and the first fixed
+//      release is 4.1.x, so it reads like a one-line fix. domutils 4 drops
+//      `isTag` from the default adapter and the css-select under cheerio still
+//      calls it: addons-linter dies with "adapter.isTag is not a function".
+//   2. domutils 4 + css-select 7, since css-select 7 is the first to ask for
+//      domutils ^4.0.2. It gets one layer further and then dies with
+//      "css_select_1._compileToken is not a function": css-select 7 dropped the
+//      internal that cheerio-select 2.1.0 imports, and 2.1.0 is the latest
+//      cheerio-select there is — it still declares css-select ^5.1.0.
+//
+// So the whole published cheerio stack (cheerio 1.2.0 -> cheerio-select 2.1.0
+// -> css-select ^5 -> domutils ^3) sits on the vulnerable line, and no
+// combination of released versions moves addons-linter off it. Overriding
+// trades a DoS in a parser that only ever reads our own extension for a release
+// gate that cannot lint at all. When this does become fixable it will be
+// because cheerio-select published a release taking css-select 7 — check that
+// first, then re-try attempt 2.
+test('domutils is left alone until its consumers can take version 4', () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(pkg.overrides?.domutils, undefined,
+    'overriding domutils to 4.x breaks addons-linter — see the comment above');
+  assert.equal(pkg.overrides?.['css-select'], undefined,
+    'css-select 7 breaks cheerio-select — see the comment above');
 });

@@ -106,19 +106,3 @@ struct AppPickerView: View {
             .onChange(of: selection) { _, new in SelectionStore.save(new) }
     }
 }
-
-/// The chosen apps, shared with the extensions through the App Group.
-enum SelectionStore {
-    private static let key = "selection"
-
-    static func load() -> FamilyActivitySelection? {
-        guard let data = GateState.suite.data(forKey: key) else { return nil }
-        return try? JSONDecoder().decode(FamilyActivitySelection.self, from: data)
-    }
-
-    static func save(_ selection: FamilyActivitySelection) {
-        if let data = try? JSONEncoder().encode(selection) {
-            GateState.suite.set(data, forKey: key)
-        }
-    }
-}

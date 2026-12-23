@@ -12,6 +12,7 @@ export * from './format.js';
 export * from './gate.js';
 export * from './journal.js';
 export * from './platforms.js';
+export * from './prompts.js';
 export * from './quotes.js';
 export * from './session.js';
 export * from './storage.js';

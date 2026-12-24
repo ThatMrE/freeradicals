@@ -30,6 +30,7 @@
     "appDir": "mobile/app",
     "reactNative": "0.87.1",
     "iosExtensionTargets": [
+      "ShieldConfiguration",
       "ShieldAction",
       "DeviceActivityMonitor"
     ],

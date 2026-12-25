@@ -206,15 +206,28 @@ def catalog(current=None, check=False):
     return "\n".join(rows)
 
 
+def _timeout():
+    """Seconds to wait for one reply. LLM_TIMEOUT overrides the default of 300:
+    a long, think-heavy prompt can take Gemini longer than that."""
+    try:
+        return max(1.0, float(os.getenv("LLM_TIMEOUT") or 300))
+    except ValueError:
+        raise ValueError(f"LLM_TIMEOUT must be a number of seconds, not {os.getenv('LLM_TIMEOUT')!r}") from None
+
+
 def _post(url, headers, body, retries=4):
     """Tiny HTTP client with backoff on rate limits / server errors."""
     data = json.dumps(body).encode()
+    timeout = _timeout()
     for attempt in range(retries + 1):
         req = urllib.request.Request(url, data=data, method="POST",
                                      headers={"content-type": "application/json", **headers})
         try:
-            with urllib.request.urlopen(req, timeout=300) as r:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
                 return json.loads(r.read())
+        except TimeoutError:                         # the model is still thinking: retrying restarts it
+            raise RuntimeError(f"no reply from {url} within {timeout:g}s; set LLM_TIMEOUT "
+                               f"(or --timeout) higher for long prompts") from None
         except urllib.error.HTTPError as e:
             detail = e.read().decode(errors="replace")[:2000]
             out_of_quota = e.code == 429 and any(w in detail.lower() for w in ("quota", "credit", "billing"))
@@ -522,15 +535,20 @@ def main(argv=None):
   git diff | llm.py deepseek -s "Review this diff for bugs"
   llm.py --list                          providers, default models, key status
   llm.py --list --check                  also test each key (free models-list request)
+  llm.py --timeout 900 gemini - < paper.md   wait up to 15 minutes (default 300 s, or LLM_TIMEOUT)
   llm.py --install-skill ~/code/myrepo   vendor the skill into another repo""")
     ap.add_argument("models", nargs="?", help="model spec, or a comma list: grok | gemini | openai:<model-id> | ollama:<model> | alias")
     ap.add_argument("prompt", nargs="*", help="the prompt; omit or '-' to read stdin")
     ap.add_argument("-s", "--system", default="", help="system prompt")
     ap.add_argument("--json", action="store_true", help="print {spec: text or {error}} as JSON")
+    ap.add_argument("--timeout", type=float, metavar="SECONDS",
+                    help="wait this long for each reply (default 300, or LLM_TIMEOUT)")
     ap.add_argument("--list", action="store_true", help="list providers and key status")
     ap.add_argument("--check", action="store_true", help="with --list: test each key with a free request")
     ap.add_argument("--install-skill", metavar="REPO", help="copy the other-models skill into REPO/.claude/skills/")
-    a = ap.parse_args(argv)
+    # Flags may sit between the model spec and the prompt (`llm.py grok --json "..."`).
+    # parse_args rejects that order when the two positionals use nargs '?' and '*'.
+    a = ap.parse_intermixed_args(argv)
     if a.list or a.check:
         print(catalog(check=a.check)); return 0
     if a.install_skill:

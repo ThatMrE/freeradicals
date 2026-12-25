@@ -33,6 +33,10 @@ python3 <base dir>/llm.py grok --json "..."      # {spec: text} or {spec: {"erro
 
 Exit code is 1 if any model failed; the error says why (missing key, unknown model, quota).
 
+Each reply gets 300 seconds. Gemini can need longer on a long, think-heavy prompt (a
+paper to referee, a big diff): pass `--timeout 900`, or set `LLM_TIMEOUT=900`. A timeout
+is not retried, since a retry starts the model's thinking over.
+
 ## In the user's code
 
 Copy the file into their project; do not import it from this skill folder, which is not

@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tinyharness</title>
+<style>
+:root {
+  --bg: #f6f5f1; --panel: #ffffff; --ink: #1d1c1a; --muted: #77736b; --line: #e4e1d9;
+  --accent: #3b6e5a; --accent-soft: #e3eee8; --warn: #a3621b; --warn-soft: #f8ecdc;
+  --bad: #a83a32; --bad-soft: #f7e3e1; --code: #f1efe9; --user: #eef0f7;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161715; --panel: #1e1f1d; --ink: #e9e7e1; --muted: #9a968d; --line: #2f302d;
+    --accent: #7cc4a4; --accent-soft: #22322b; --warn: #e0a55a; --warn-soft: #362a1b;
+    --bad: #ec7d74; --bad-soft: #3a2320; --code: #262725; --user: #23262f;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg);
+       display: grid; grid-template-columns: 270px 1fr; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 7px; padding: 5px 10px; }
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); font-weight: 600; }
+button.ghost { border-color: transparent; background: transparent; color: var(--muted); padding: 2px 6px; }
+button.ghost:hover { color: var(--ink); }
+input, select, textarea { background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+
+/* sidebar */
+aside { border-right: 1px solid var(--line); padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+.brand { font-weight: 700; font-size: 16px; letter-spacing: -0.01em; }
+.brand small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+aside h4 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.sess { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 8px; border-radius: 6px; }
+.sess:hover { background: var(--code); }
+.sess.on { background: var(--accent-soft); }
+.sess b { display: block; font-weight: 600; font-size: 13px; }
+.sess span { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prov { display: grid; grid-template-columns: 10px 1fr auto; gap: 2px 8px; align-items: center; padding: 5px 0; border-bottom: 1px dashed var(--line); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.dot.ok { background: var(--accent); }
+.prov .nm { font-weight: 600; font-size: 13px; }
+.prov .md { grid-column: 2 / 4; color: var(--muted); font-size: 12px; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prov form { grid-column: 1 / 4; display: flex; gap: 4px; margin-top: 4px; }
+.prov form input { flex: 1; min-width: 0; font-size: 12px; }
+.hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+
+/* main */
+main { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+#bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.tabs { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.tabs button { border: 0; border-radius: 0; background: none; padding: 5px 14px; }
+.tabs button.on { background: var(--accent); color: var(--panel); font-weight: 600; }
+#bar label { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 13px; }
+#bar input[list] { width: 210px; font-family: var(--mono); font-size: 13px; color: var(--ink); }
+#warn { color: var(--warn); font-size: 12px; flex-basis: 100%; }
+#warn:empty { display: none; }
+.view { flex: 1; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+.view[hidden] { display: none; }
+#log { flex: 1; overflow-y: auto; padding: 18px 0 30px; }
+.lane-body { max-width: 860px; margin: 0 auto; padding: 0 20px; display: flex; flex-direction: column; gap: 12px; }
+.empty { color: var(--muted); text-align: center; margin-top: 18vh; }
+.empty code { background: var(--code); padding: 1px 5px; border-radius: 4px; }
+
+/* messages */
+.msg { position: relative; }
+.user { align-self: flex-end; max-width: 80%; background: var(--user); padding: 8px 12px; border-radius: 12px 12px 3px 12px; white-space: pre-wrap; }
+.user .acts { position: absolute; left: -64px; top: 4px; opacity: 0; transition: opacity .15s; }
+.user:hover .acts { opacity: 1; }
+.asst .who { font-size: 12px; color: var(--muted); font-family: var(--mono); display: flex; gap: 10px; }
+.asst .txt { white-space: pre-wrap; overflow-wrap: anywhere; }
+.txt pre { background: var(--code); padding: 10px 12px; border-radius: 8px; overflow-x: auto; white-space: pre; font: 12.5px/1.45 var(--mono); }
+.txt code { background: var(--code); padding: 1px 4px; border-radius: 4px; font: 12.5px var(--mono); }
+.txt pre code { background: none; padding: 0; }
+details.tool { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); margin-top: 6px; }
+details.tool summary { padding: 5px 10px; cursor: pointer; font: 12.5px var(--mono); display: flex; gap: 8px; align-items: center; list-style: none; }
+details.tool summary::-webkit-details-marker { display: none; }
+details.tool summary .nm { font-weight: 700; color: var(--accent); }
+details.tool summary .args { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+details.tool .st { font-size: 11px; }
+details.tool .st.wait { color: var(--muted); } details.tool .st.ok { color: var(--accent); } details.tool .st.bad { color: var(--bad); }
+details.tool pre { margin: 0; padding: 8px 10px; border-top: 1px solid var(--line); max-height: 340px; overflow: auto; font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sub { border-left: 3px solid var(--accent-soft); padding: 4px 0 4px 12px; }
+.sub > .head { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.sub > .body { display: flex; flex-direction: column; gap: 8px; }
+.note { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+.thinking { font-size: 12.5px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.thinking::before { content: ""; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.ask { border: 1px solid var(--warn); background: var(--warn-soft); border-radius: 9px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.ask code { font: 12.5px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask .row { display: flex; gap: 8px; }
+.banner { border-radius: 8px; padding: 8px 12px; font-size: 13px; }
+.banner.bad { background: var(--bad-soft); color: var(--bad); }
+.banner.info { background: var(--accent-soft); }
+.divider { text-align: center; font-size: 12px; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 6px; }
+.old { opacity: .5; }
+
+/* compare */
+#pick { padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border-bottom: 1px solid var(--line); }
+.chip { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 99px; padding: 3px 10px; font: 12.5px var(--mono); cursor: pointer; user-select: none; background: var(--panel); }
+.chip.on { border-color: var(--accent); background: var(--accent-soft); }
+.chip.off { opacity: .55; }
+#pick input { width: 190px; font: 12.5px var(--mono); }
+#lanes { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(340px, 1fr); overflow-x: auto; min-height: 0; }
+.lane { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.lane > h3 { margin: 0; padding: 8px 14px; font: 600 13px var(--mono); border-bottom: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; }
+.lane > h3 span { font-weight: 400; font-size: 11.5px; color: var(--muted); min-height: 1.4em; }
+.lane > .scroll { flex: 1; overflow-y: auto; padding: 12px 0 20px; }
+.lane .lane-body { padding: 0 14px; }
+
+/* composer */
+footer { border-top: 1px solid var(--line); background: var(--panel); padding: 10px 16px; display: flex; gap: 10px; align-items: flex-end; }
+footer textarea { flex: 1; resize: none; min-height: 42px; max-height: 220px; padding: 10px 12px; border-radius: 10px; }
+footer .meta { font-size: 12px; color: var(--muted); padding-bottom: 10px; white-space: nowrap; }
+@media (max-width: 820px) { body { grid-template-columns: 1fr; } aside { display: none; } }
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand">tinyharness<small>one harness, any brain</small></div>
+  <div>
+    <h4>Sessions</h4>
+    <button id="newSession" style="width:100%;margin-bottom:6px">+ New session</button>
+    <div id="sessions"></div>
+  </div>
+  <div>
+    <h4>Models</h4>
+    <div id="models"></div>
+    <p class="hint">A key typed here lives in this server's memory only, until you stop it. For keeps, export it before starting.</p>
+  </div>
+</aside>
+
+<main>
+  <div id="bar">
+    <div class="tabs"><button data-view="chat" class="on">Chat</button><button data-view="compare">Compare</button></div>
+    <label title="Model spec: claude, gemini, grok, openai:&lt;model-id&gt;, ollama:&lt;model&gt;, an alias, or mock">Brain <input id="model" list="specs" spellcheck="false"></label>
+    <label title="Brain for read-only subagents. Empty = same as the main brain">Subagents <input id="sub" list="specs" placeholder="same as brain" spellcheck="false"></label>
+    <label>Mode <select id="mode"><option value="build">build</option><option value="plan">plan</option></select></label>
+    <label title="Run shell commands without asking"><input type="checkbox" id="yolo"> auto-run bash</label>
+    <div id="warn"></div>
+  </div>
+
+  <section class="view" id="chatView">
+    <div id="log"></div>
+  </section>
+
+  <section class="view" id="compareView" hidden>
+    <div id="pick"></div>
+    <div id="lanes"><div class="empty" style="grid-column:1/-1">Pick two or more models above, then send one prompt to all of them.<br>Each model works in its own fresh copy of the workdir.</div></div>
+  </section>
+
+  <footer>
+    <textarea id="input" rows="1" placeholder="Ask the agent. Enter sends, Shift+Enter is a new line."></textarea>
+    <span class="meta" id="meta"></span>
+    <button id="stop" hidden>Stop</button>
+    <button id="send" class="primary">Send</button>
+  </footer>
+</main>
+<datalist id="specs"></datalist>
+
+<script>
+const $ = s => document.querySelector(s);
+const H = {'X-Harness': '1', 'Content-Type': 'application/json'};
+const store = {get: (k, d) => { try { return JSON.parse(localStorage.getItem('th.' + k)) ?? d } catch { return d } },
+               set: (k, v) => localStorage.setItem('th.' + k, JSON.stringify(v))};
+const S = {session: store.get('session', 'default'), view: 'chat', run: null, busy: false, models: null,
+           picked: store.get('picked', []), extra: store.get('extra', [])};
+
+async function api(path, body) {
+  const r = await fetch(path, {method: body ? 'POST' : 'GET', headers: H, body: body ? JSON.stringify(body) : undefined});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  return j;
+}
+
+async function stream(path, body, onEvent) {
+  const r = await fetch(path, {method: 'POST', headers: H, body: JSON.stringify(body)});
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'HTTP ' + r.status); }
+  const rd = r.body.getReader(), dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const {value, done} = await rd.read();
+    if (done) break;
+    buf += dec.decode(value, {stream: true});
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i); buf = buf.slice(i + 1);
+      if (line.trim()) onEvent(JSON.parse(line));
+    }
+  }
+}
+
+// ── tiny markdown: fences, inline code, bold. Everything is escaped first. ──
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+function md(t) {
+  return esc(t).split(/```[\w+-]*\n?/).map((part, i) => i % 2
+    ? `<pre><code>${part.replace(/\n$/, '')}</code></pre>`
+    : part.replace(/^\n+|\n+$/g, '').replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
+          .replace(/^#{1,4} (.+)$/gm, '<b>$1</b>')).join('');
+}
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const short = (o, n = 140) => { const s = typeof o === 'string' ? o : JSON.stringify(o); return s.length > n ? s.slice(0, n) + '…' : s; };
+const fmt = n => n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n || 0);
+
+// ── a Lane renders one agent's events into a column ──
+class Lane {
+  constructor(body, onScroll) {
+    this.root = body; this.stack = [body]; this.tools = {}; this.spin = null; this.scroll = onScroll || (() => {});
+    this.stats = {calls: 0, tools: 0, in: 0, out: 0, t0: Date.now()};
+  }
+  get box() { return this.stack[this.stack.length - 1]; }
+  add(node, depth = 0) {
+    const box = this.stack[Math.min(depth, this.stack.length - 1)];
+    box.appendChild(node); this.scroll(); return node;
+  }
+  unspin() { if (this.spin) { this.spin.remove(); this.spin = null; } }
+  user(text, onBranch) {
+    const m = el('div', 'msg user'); m.textContent = text;
+    if (onBranch) {
+      const a = el('div', 'acts'), b = el('button', 'ghost', 'edit ⎇'); b.title = 'Branch from here: rewrite this message, keep the old path on disk';
+      b.onclick = onBranch; a.appendChild(b); m.appendChild(a);
+    }
+    return this.add(m);
+  }
+  banner(text, kind = 'bad') { this.unspin(); return this.add(el('div', 'banner ' + kind, esc(text))); }
+  event(ev) {
+    const d = ev.depth || 0;
+    switch (ev.type) {
+      case 'thinking':
+        this.unspin(); this.spin = this.add(el('div', 'thinking', `${esc(ev.label)} is thinking`), d); break;
+      case 'reply': {
+        this.unspin();
+        if (!d) { this.stats.calls++; this.stats.in += ev.in || 0; this.stats.out += ev.out || 0; this.stats.tools += (ev.tool_calls || []).length; }
+        const m = el('div', 'msg asst');
+        const tok = (ev.in || ev.out) ? `<span>${fmt(ev.in)} in · ${fmt(ev.out)} out</span>` : '';
+        m.appendChild(el('div', 'who', `<span>${esc(ev.label)}</span>${tok}`));
+        if (ev.text) m.appendChild(el('div', 'txt', md(ev.text)));
+        for (const c of ev.tool_calls || []) {
+          const t = el('details', 'tool');
+          const args = c.name === 'bash' ? c.args.command : c.name === 'write' ? c.args.path : c.args;
+          t.innerHTML = `<summary><span class="nm">${esc(c.name)}</span><span class="args">${esc(short(args))}</span><span class="st wait">running</span></summary><pre></pre>`;
+          if (c.name === 'write' && c.args.content != null) t.querySelector('pre').textContent = c.args.content;
+          m.appendChild(t); this.tools[c.id] = t;
+        }
+        this.add(m, d); break;
+      }
+      case 'tool_result': {
+        const t = this.tools[ev.call_id]; if (!t) break;
+        const bad = /^(DENIED|error)/.test(ev.output) || /^exit=[1-9]/.test(ev.output);
+        const st = t.querySelector('.st'); st.className = 'st ' + (bad ? 'bad' : 'ok');
+        st.textContent = ev.output.startsWith('DENIED') ? 'denied' : bad ? 'failed' : 'done';
+        const pre = t.querySelector('pre');
+        pre.textContent = (pre.textContent ? pre.textContent + '\n\n── result ──\n' : '') + ev.output;
+        if (bad) t.open = true;
+        break;
+      }
+      case 'sub_start': {
+        this.unspin();
+        const s = el('div', 'sub', `<div class="head">subagent: ${esc(short(ev.task, 200))}</div>`);
+        const body = el('div', 'body'); s.appendChild(body);
+        this.add(s, d - 1); this.stack.push(body); break;
+      }
+      case 'sub_done': this.unspin(); if (this.stack.length > 1) this.stack.pop(); break;
+      case 'ask': {
+        this.unspin();
+        const a = el('div', 'ask', `<div>The agent wants to run:</div><code>${esc(ev.question.replace(/^allow \w+: /, '').replace(/\? \[y\/N\]$/, ''))}</code>`);
+        const row = el('div', 'row'), yes = el('button', 'primary', 'Allow'), no = el('button', '', 'Deny');
+        const answer = allow => { row.innerHTML = '<span class="note">sending…</span>'; api('/api/answer', {run: S.run, id: ev.id, allow}).catch(e => row.innerHTML = `<span class="note">${esc(e.message)}</span>`); };
+        yes.onclick = () => answer(true); no.onclick = () => answer(false);
+        row.append(yes, no); a.appendChild(row); a.dataset.id = ev.id;
+        this.add(a, d); a.scrollIntoView({block: 'nearest'}); break;
+      }
+      case 'asked': {
+        const a = this.root.querySelector(`.ask[data-id="${ev.id}"]`);
+        if (a) a.querySelector('.row').innerHTML = `<span class="note">${ev.ok ? 'allowed' : 'denied'}</span>`;
+        break;
+      }
+      case 'log': this.add(el('div', 'note', esc(ev.text)), d); break;
+      case 'done': this.unspin(); break;
+      case 'stopped': this.banner('Stopped. The transcript is intact; send another message to continue.', 'info'); break;
+      case 'error': this.banner(ev.text); break;
+    }
+  }
+}
+
+// ── sidebar ──
+async function loadModels() {
+  S.models = await api('/api/models');
+  const box = $('#models'); box.innerHTML = '';
+  for (const p of S.models.providers) {
+    const r = el('div', 'prov');
+    r.innerHTML = `<span class="dot ${p.key_set ? 'ok' : ''}"></span><span class="nm" title="${esc(p.good_at)}">${esc(p.name)}</span>` +
+      (p.local ? '<span class="note">local</span>' : `<button class="ghost">${p.key_set ? 'key ✓' : 'add key'}</button>`) +
+      `<span class="md">${esc(p.model || p.name + ':<model-id>')}</span>`;
+    const btn = r.querySelector('button');
+    if (btn) btn.onclick = () => {
+      if (r.querySelector('form')) return r.querySelector('form').remove();
+      const f = el('form', '', `<input type="password" placeholder="${esc(p.key_env)}" autocomplete="off"><button class="primary">Save</button>`);
+      f.onsubmit = async e => { e.preventDefault(); try { await api('/api/keys', {env: p.key_env, value: f.querySelector('input').value}); await loadModels(); } catch (err) { alert(err.message); } };
+      r.appendChild(f); f.querySelector('input').focus();
+    };
+    box.appendChild(r);
+  }
+  const opts = new Set(['mock']);
+  for (const p of S.models.providers) { opts.add(p.name); if (p.model) opts.add(`${p.name}:${p.model}`); else opts.add(`${p.name}:`); }
+  for (const a in S.models.aliases) opts.add(a);
+  $('#specs').innerHTML = [...opts].map(o => `<option value="${esc(o)}">`).join('');
+  if (!$('#model').value) $('#model').value = store.get('model', S.models.ready[0] || 'mock');
+  checkSpec(); renderPick();
+}
+
+function keyProblem(spec) {
+  if (!spec || !S.models) return '';
+  let s = spec.trim().toLowerCase();
+  const al = S.models.aliases[s]; if (al) s = al.toLowerCase();
+  const [name, ...rest] = s.split(':');
+  if (name === 'mock') return '';
+  const p = S.models.providers.find(p => p.name === name);
+  if (!p) return `unknown provider "${name}"`;
+  if (!p.key_set) return `${p.key_env} is not set (add it in the sidebar)`;
+  if (!p.model && !rest.join(':')) return `${name} has no default model: write ${name}:<model-id>`;
+  return '';
+}
+function checkSpec() {
+  const probs = [['brain', $('#model').value], ['subagents', $('#sub').value]]
+    .map(([k, v]) => v && keyProblem(v) ? `${k}: ${keyProblem(v)}` : '').filter(Boolean);
+  $('#warn').textContent = probs.join('   ');
+}
+
+async function loadSessions() {
+  const list = await api('/api/sessions'), box = $('#sessions'); box.innerHTML = '';
+  if (!list.find(s => s.name === S.session)) list.unshift({name: S.session, title: '(new)'});
+  for (const s of list) {
+    const b = el('button', 'sess' + (s.name === S.session ? ' on' : ''), `<b>${esc(s.name)}</b><span>${esc(s.title || '')}</span>`);
+    b.onclick = () => { if (S.busy) return; S.session = s.name; store.set('session', s.name); setView('chat'); loadSessions(); loadHistory(); };
+    box.appendChild(b);
+  }
+}
+
+// ── chat ──
+function chatLane() {
+  const log = $('#log'); log.innerHTML = '';
+  const body = el('div', 'lane-body'); log.appendChild(body);
+  return new Lane(body, () => { if (log.scrollHeight - log.scrollTop - log.clientHeight < 240) log.scrollTop = log.scrollHeight; });
+}
+
+async function loadHistory(note) {
+  const h = await api('/api/history?session=' + encodeURIComponent(S.session));
+  const lane = S.lane = chatLane();
+  if (!h.messages.length) {
+    lane.root.appendChild(el('div', 'empty', `Session <b>${esc(S.session)}</b> is empty.<br>The agent works in <code>${esc(h.workdir)}</code>.<br>Switch the brain any time: the next message goes to the new model with the same transcript.`));
+  }
+  const lastCompact = h.messages.map(m => !!m.msg.compacted).lastIndexOf(true);
+  h.messages.forEach(({id, msg}, i) => {
+    const before = lane.root.children.length;
+    if (msg.compacted) {
+      const d = el('details', 'divider'); d.innerHTML = `<summary>earlier turns were summarized here</summary><div class="txt" style="text-align:left">${md(msg.text)}</div>`;
+      lane.add(d);
+    } else if (msg.role === 'user') {
+      const prev = i ? h.messages[i - 1].id : null;
+      lane.user(msg.text, async () => {
+        if (S.busy) return;
+        await api('/api/branch', {session: S.session, id: prev});
+        await loadHistory('Branched. Your next message starts a new path; the old one stays on disk.');
+        $('#input').value = msg.text; $('#input').focus(); grow();
+      });
+    } else if (msg.role === 'assistant') {
+      if (msg.provider === 'harness') return;
+      lane.event({type: 'reply', label: `${msg.provider}:${msg.model || ''}`, text: msg.text, tool_calls: msg.tool_calls || [],
+                  in: msg.input_tokens, out: msg.output_tokens});
+    } else if (msg.role === 'tool') {
+      for (const r of msg.results) lane.event({type: 'tool_result', call_id: r.id, name: r.name, output: r.output});
+    }
+    if (i < lastCompact) for (const n of [...lane.root.children].slice(before)) n.classList.add('old');
+  });
+  if (note) lane.banner(note, 'info');
+  if (h.busy) lane.banner('This session is running in another tab.', 'info');
+  $('#log').scrollTop = 1e9;
+}
+
+// ── compare ──
+function renderPick() {
+  if (!S.models) return;
+  const box = $('#pick'); box.innerHTML = '<span class="note">models:</span>';
+  const opts = [...new Set([...S.models.ready, ...Object.keys(S.models.aliases), ...S.extra, 'mock'])];
+  for (const o of opts) {
+    const prob = keyProblem(o);
+    const c = el('span', 'chip' + (S.picked.includes(o) ? ' on' : '') + (prob ? ' off' : ''), esc(o));
+    if (prob) c.title = prob;
+    c.onclick = () => { S.picked = S.picked.includes(o) ? S.picked.filter(x => x !== o) : [...S.picked, o]; store.set('picked', S.picked); renderPick(); };
+    box.appendChild(c);
+  }
+  const add = el('input'); add.setAttribute('list', 'specs'); add.placeholder = '+ add spec, Enter'; add.spellcheck = false;
+  add.onkeydown = e => { if (e.key === 'Enter' && add.value.trim()) { const v = add.value.trim(); S.extra = [...new Set([...S.extra, v])]; S.picked = [...new Set([...S.picked, v])]; store.set('extra', S.extra); store.set('picked', S.picked); renderPick(); } };
+  box.appendChild(add);
+}
+
+async function runCompare(text) {
+  const models = S.picked.filter(Boolean);
+  if (!models.length) throw new Error('Pick at least one model in the row above.');
+  const lanesBox = $('#lanes'); lanesBox.innerHTML = '';
+  const lanes = {};
+  for (const m of models) {
+    const col = el('div', 'lane', `<h3>${esc(m)}<span></span></h3>`);
+    const sc = el('div', 'scroll'), body = el('div', 'lane-body'); sc.appendChild(body); col.appendChild(sc); lanesBox.appendChild(col);
+    lanes[m] = new Lane(body, () => { sc.scrollTop = sc.scrollHeight; });
+    lanes[m].user(text); lanes[m].stat = col.querySelector('h3 span');
+  }
+  const tick = setInterval(() => { for (const l of Object.values(lanes)) if (!l.ended) l.stat.textContent = ((Date.now() - l.stats.t0) / 1000).toFixed(0) + 's'; }, 1000);
+  try {
+    await stream('/api/compare', {models, text, mode: $('#mode').value, yolo: $('#yolo').checked}, ev => {
+      if (ev.type === 'run') { S.run = ev.id; return; }
+      const l = lanes[ev.lane]; if (!l) return;
+      if (ev.type === 'lane_end') {
+        l.ended = true; l.unspin(); const s = l.stats;
+        l.stat.textContent = `${((Date.now() - s.t0) / 1000).toFixed(1)}s · ${s.calls} calls · ${s.tools} tools · ${fmt(s.in)}/${fmt(s.out)} tok`;
+        return;
+      }
+      l.event(ev);
+    });
+  } finally { clearInterval(tick); }
+}
+
+// ── send / stop ──
+function setBusy(b) {
+  S.busy = b; $('#send').disabled = b; $('#stop').hidden = !b; $('#meta').textContent = b ? 'running…' : '';
+  if (!b) S.run = null;
+}
+async function send() {
+  const text = $('#input').value.trim();
+  if (!text || S.busy) return;
+  $('#input').value = ''; grow(); setBusy(true);
+  try {
+    if (S.view === 'compare') return await runCompare(text);
+    const lane = S.lane || chatLane();
+    lane.root.querySelector('.empty')?.remove();
+    lane.user(text);
+    try {
+      await stream('/api/run', {session: S.session, model: $('#model').value.trim(), sub: $('#sub').value.trim(),
+                                mode: $('#mode').value, yolo: $('#yolo').checked, text},
+                   ev => ev.type === 'run' ? (S.run = ev.id) : lane.event(ev));
+    } catch (e) { lane.banner(e.message); return; }
+    const errs = [...lane.root.querySelectorAll('.banner.bad')].map(b => b.textContent);
+    await loadHistory();
+    for (const e of errs) S.lane.banner(e);
+    loadSessions();
+  } catch (e) {
+    (S.view === 'compare' ? null : S.lane)?.banner(e.message) ?? alert(e.message);
+  } finally { setBusy(false); }
+}
+
+function setView(v) {
+  S.view = v;
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  $('#chatView').hidden = v !== 'chat'; $('#compareView').hidden = v !== 'compare';
+  $('#input').placeholder = v === 'chat' ? 'Ask the agent. Enter sends, Shift+Enter is a new line.' : 'One prompt for every picked model. Enter sends.';
+}
+function grow() { const t = $('#input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; }
+
+$('#send').onclick = send;
+$('#stop').onclick = () => S.run && api('/api/stop', {run: S.run}).then(() => $('#meta').textContent = 'stopping after this step…');
+$('#input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+$('#input').addEventListener('input', grow);
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => !S.busy && setView(b.dataset.view));
+for (const [id, k, d] of [['model', 'model', ''], ['sub', 'sub', ''], ['mode', 'mode', 'build']]) {
+  if (store.get(k, d)) $('#' + id).value = store.get(k, d);
+  $('#' + id).addEventListener('input', () => { store.set(k, $('#' + id).value); checkSpec(); });
+}
+$('#yolo').checked = store.get('yolo', false);
+$('#yolo').onchange = () => store.set('yolo', $('#yolo').checked);
+$('#newSession').onclick = () => {
+  if (S.busy) return;
+  const d = new Date(), name = prompt('Session name (letters, digits, . _ -)', `s-${d.getMonth() + 1}${String(d.getDate()).padStart(2, '0')}-${d.getHours()}${String(d.getMinutes()).padStart(2, '0')}`);
+  if (!name || !/^[\w.-]{1,60}$/.test(name)) return;
+  S.session = name; store.set('session', name); setView('chat'); loadSessions(); loadHistory();
+};
+
+loadModels().catch(e => $('#warn').textContent = e.message);
+loadSessions(); loadHistory();
+</script>
+</body>
+</html>

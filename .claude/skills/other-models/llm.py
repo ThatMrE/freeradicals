@@ -510,16 +510,27 @@ def ask_many(specs, prompt, system=""):
     return out
 
 
-def install_skill(repo):
-    """Copy this file + SKILL.md into <repo>/.claude/skills/other-models/ so Claude Code
-    sessions in that repo (cloud ones too) have the skill without installing a plugin."""
+def install_skill(repo, name="other-models"):
+    """Copy a skill into <repo>/.claude/skills/<name>/ so Claude Code sessions in that repo
+    (cloud ones too) have it without installing a plugin. other-models is this file plus
+    SKILL.md; harness is the whole harness (run this from the tinyharness checkout)."""
     import shutil
     here = Path(__file__).resolve()
+    dest = Path(repo).expanduser().resolve() / ".claude" / "skills" / name
+    if name == "harness":
+        src = next((p for p in (here.parent / "plugins/harness/skills/harness", here.parent)
+                    if (p / "SKILL.md").exists() and (p / "agent.py").exists()), None)
+        if not src:
+            raise FileNotFoundError("the harness skill is not next to this file: run the tinyharness checkout's providers.py")
+        shutil.copytree(src, dest, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+        return dest
+    if name != "other-models":
+        raise ValueError(f"no skill named {name!r}: other-models or harness")
     skill = next((p for p in (here.with_name("SKILL.md"),
-                              here.parent / "plugins/other-models/skills/other-models/SKILL.md") if p.exists()), None)
+                              here.parent / "plugins/other-models/skills/other-models/SKILL.md")
+                  if p.exists() and "name: other-models" in p.read_text()), None)
     if not skill:
         raise FileNotFoundError("SKILL.md not found next to this file")
-    dest = Path(repo).expanduser().resolve() / ".claude" / "skills" / "other-models"
     dest.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(here, dest / "llm.py")
     shutil.copyfile(skill, dest / "SKILL.md")
@@ -536,7 +547,8 @@ def main(argv=None):
   llm.py --list                          providers, default models, key status
   llm.py --list --check                  also test each key (free models-list request)
   llm.py --timeout 900 gemini - < paper.md   wait up to 15 minutes (default 300 s, or LLM_TIMEOUT)
-  llm.py --install-skill ~/code/myrepo   vendor the skill into another repo""")
+  llm.py --install-skill ~/code/myrepo   vendor the skill into another repo
+  llm.py --install-skill ~/code/myrepo --skill harness   the whole harness, as a skill""")
     ap.add_argument("models", nargs="?", help="model spec, or a comma list: grok | gemini | openai:<model-id> | ollama:<model> | alias")
     ap.add_argument("prompt", nargs="*", help="the prompt; omit or '-' to read stdin")
     ap.add_argument("-s", "--system", default="", help="system prompt")
@@ -545,14 +557,15 @@ def main(argv=None):
                     help="wait this long for each reply (default 300, or LLM_TIMEOUT)")
     ap.add_argument("--list", action="store_true", help="list providers and key status")
     ap.add_argument("--check", action="store_true", help="with --list: test each key with a free request")
-    ap.add_argument("--install-skill", metavar="REPO", help="copy the other-models skill into REPO/.claude/skills/")
+    ap.add_argument("--install-skill", metavar="REPO", help="copy a skill into REPO/.claude/skills/")
+    ap.add_argument("--skill", default="other-models", choices=["other-models", "harness"], help="with --install-skill: which one")
     # Flags may sit between the model spec and the prompt (`llm.py grok --json "..."`).
     # parse_args rejects that order when the two positionals use nargs '?' and '*'.
     a = ap.parse_intermixed_args(argv)
     if a.list or a.check:
         print(catalog(check=a.check)); return 0
     if a.install_skill:
-        print(f"installed: {install_skill(a.install_skill)}\ncommit it, and Claude Code sessions there can use it"); return 0
+        print(f"installed: {install_skill(a.install_skill, a.skill)}\ncommit it, and Claude Code sessions there can use it"); return 0
     if not a.models:
         ap.error("name a model (see --list)")
     prompt = " ".join(a.prompt)

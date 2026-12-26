@@ -39,6 +39,7 @@ class FeedGateService : Service() {
     private var lastBlocked: String? = null
     private var lastSeen: String? = null
     private var lastComplained = 0L
+    private var polling = false
 
     private val tick = object : Runnable {
         override fun run() {
@@ -47,13 +48,31 @@ class FeedGateService : Service() {
         }
     }
 
-    override fun onCreate() {
-        super.onCreate()
-        startAsForeground()
-        handler.post(tick)
-    }
-
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Promote here rather than in onCreate, and before anything else.
+        //
+        // Every startForegroundService() call arms its own five-second deadline
+        // that only a startForeground() call clears, but onCreate() runs once
+        // per service instance. startWatching() is a @ReactMethod, so JS can
+        // call it again on resume, after a permission is granted, or on a
+        // re-render — and the second call used to find the service already
+        // alive, skip onCreate, and never answer its deadline. The system then
+        // killed the app with ForegroundServiceDidNotStartInTimeException,
+        // which on a loaded device meant the gate died on launch.
+        //
+        // Calling it on every start request is not a workaround: it is what the
+        // contract asks for. A repeat call to startForeground() just refreshes
+        // the notification. A null intent (START_STICKY restart) has to be
+        // answered too, so this runs before any branch on the intent.
+        if (!startAsForeground()) return START_NOT_STICKY
+
+        // Polling begins only once the service is actually foreground, and only
+        // once however many times it is started.
+        if (!polling) {
+            polling = true
+            handler.post(tick)
+        }
+
         // A window may have just opened; do not wait for the next tick.
         if (intent?.action == ACTION_REFRESH) evaluate()
         return START_STICKY
@@ -156,7 +175,11 @@ class FeedGateService : Service() {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
-    private fun startAsForeground() {
+    /**
+     * Become a foreground service. Returns false if the system refused, in
+     * which case the caller must stop rather than carry on.
+     */
+    private fun startAsForeground(): Boolean {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
@@ -174,15 +197,32 @@ class FeedGateService : Service() {
             .build()
 
         // Android 14 requires every foreground service to declare a type.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        //
+        // From Android 12 the system can refuse the promotion outright when the
+        // start came from the background without an exemption, by throwing a
+        // ForegroundServiceStartNotAllowedException — an IllegalStateException,
+        // which is why that is what gets caught. Letting it escape crashes the
+        // app just as surely as missing the deadline did. Stopping cleanly and
+        // saying why in the log leaves something to read in a bug report.
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (e: IllegalStateException) {
+            Log.e(TAG, "the system refused to let the watcher run in the foreground", e)
+            stopSelf()
+            false
         }
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
+        polling = false
         super.onDestroy()
     }
 
@@ -206,8 +246,17 @@ class FeedGateService : Service() {
             context.stopService(Intent(context, FeedGateService::class.java))
         }
 
+        /**
+         * Nudge the watcher after a state change.
+         *
+         * startForegroundService rather than startService: a plain startService
+         * throws IllegalStateException when the app is in the background and
+         * the service is not already running, and a refresh can arrive from a
+         * state write at any time. Safe now that onStartCommand answers every
+         * start request with startForeground.
+         */
         fun refresh(context: Context) {
-            context.startService(
+            context.startForegroundService(
                 Intent(context, FeedGateService::class.java).setAction(ACTION_REFRESH),
             )
         }

@@ -325,3 +325,64 @@ test('every native method the Android module exports is reachable from the app',
     );
   }
 });
+
+/**
+ * The foreground-service contract, which the compiler cannot check and a green
+ * build does not prove.
+ *
+ * Every startForegroundService() call arms its own five-second deadline that
+ * only a startForeground() call clears. onCreate() runs once per service
+ * instance, so promoting there answers the first start and nothing after it —
+ * and startWatching() is a @ReactMethod that JS can call again on resume or
+ * after a permission is granted. That cost a CI run: the system killed the app
+ * with ForegroundServiceDidNotStartInTimeException and four smoke checks fell
+ * over behind it, on a diff that touched no Android code at all. It passed on
+ * the retry because the emulator happened to be quicker, which is exactly why
+ * it needs a test rather than a memory.
+ */
+test('the gate service answers every start request, not just the first', () => {
+  const src = read('mobile/app/android/app/src/main/java/com/freeradicals/FeedGateService.kt');
+
+  const onStart = src.slice(src.indexOf('override fun onStartCommand'));
+  const body = onStart.slice(0, onStart.indexOf('\n    /**'));
+  assert.match(
+    body, /startAsForeground\(\)/,
+    'onStartCommand must promote the service: a start request it does not answer is a kill',
+  );
+
+  // Before any branch on the intent, because a START_STICKY restart arrives
+  // with a null one and still has a deadline of its own.
+  const promote = body.indexOf('startAsForeground()');
+  const branch = body.indexOf('intent?.action');
+  assert.ok(promote > 0 && promote < branch,
+    'promotion must come before the service reads the intent');
+
+  assert.ok(!/override fun onCreate/.test(src),
+    'promoting in onCreate answers only the first start; onStartCommand covers every one');
+});
+
+test('a refused promotion stops the service rather than crashing it', () => {
+  const src = read('mobile/app/android/app/src/main/java/com/freeradicals/FeedGateService.kt');
+
+  // ForegroundServiceStartNotAllowedException is an IllegalStateException, and
+  // from Android 12 the system throws it when the start came from the
+  // background without an exemption. Uncaught, it crashes the app just as the
+  // missed deadline did.
+  assert.match(src, /catch \(e: IllegalStateException\)/,
+    'startForeground can be refused outright; letting that escape is a crash');
+  assert.match(src, /stopSelf\(\)/,
+    'a service the system will not promote must stop, not linger unpromoted');
+  assert.match(src, /private fun startAsForeground\(\): Boolean/,
+    'the caller has to be able to tell a refusal from a success');
+});
+
+test('nothing starts the gate service without the foreground promise', () => {
+  const src = read('mobile/app/android/app/src/main/java/com/freeradicals/FeedGateService.kt');
+
+  // A plain startService() throws IllegalStateException when the app is in the
+  // background and the service is not already running, which is precisely when
+  // a state write wants to nudge the watcher.
+  const plain = [...src.matchAll(/context\.startService\(/g)];
+  assert.equal(plain.length, 0,
+    'use startForegroundService: a plain startService throws from the background');
+});

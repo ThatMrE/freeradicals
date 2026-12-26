@@ -1,11 +1,11 @@
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Linking, SafeAreaView, StatusBar, StyleSheet } from 'react-native';
 
 import { getPlatform } from '../../../core/index.js';
 import { composeIntent } from '../../bridge/appIds.js';
 import { BlockScreen } from '../../bridge/BlockScreen.jsx';
 import { useGate } from '../../bridge/useGate.js';
-import { android, gateBridge } from './native.js';
+import { android, beeper, gateBridge } from './native.js';
 import { theme } from './theme.js';
 
 /**
@@ -18,6 +18,46 @@ import { theme } from './theme.js';
  */
 export default function BlockOnly(props) {
   const gate = useGate({ native: gateBridge });
+  const device = props.mode === 'device';
+  const [room, setRoom] = useState(null);
+
+  // Which Beeper chat a post goes to. The block screen is its own activity with
+  // no settings screen around it, so it has to ask.
+  useEffect(() => {
+    if (!device) return;
+    let live = true;
+    beeper.status().then((s) => { if (live) setRoom(s.roomId || null); });
+    return () => { live = false; };
+  }, [device]);
+
+  /**
+   * In device mode the post has to actually leave through Beeper before the
+   * phone opens. This is the whole difference between a gate and a reminder:
+   * the window is bought with a message that exists, not with having typed.
+   *
+   * The order matters. Beeper first, and the gate's own window second, so a
+   * refused send never opens anything. Doing it the other way round would mean
+   * a failed post still unlocked the phone, which is the one outcome that makes
+   * the feature pointless.
+   */
+  const submit = useCallback(async (text, platformId) => {
+    if (!device) return gate.submitPost(text, platformId);
+
+    if (!room) {
+      return {
+        ok: false,
+        message: 'No Beeper chat is chosen yet. Pick one in Free Radicals, under Settings.',
+      };
+    }
+
+    const result = await beeper.post(room, text);
+    if (!result.sent) return { ok: false, message: explain(result) };
+
+    // Sent, and possibly confirmed. `confirmed === false` means Beeper took the
+    // message but we could not find it in the room afterwards — worth saying,
+    // and not worth refusing over, since the send itself was accepted.
+    return gate.submitPost(text, platformId);
+  }, [device, room, gate]);
 
   // The post bought a window, so this screen's job is done. Native closes the
   // activity rather than JavaScript hiding its own contents, so the user lands
@@ -32,12 +72,31 @@ export default function BlockOnly(props) {
       <BlockScreen
         snapshot={gate.snapshot}
         appId={props.appId}
-        onSubmit={gate.submitPost}
+        onSubmit={submit}
         onOpenComposer={() => openComposer(gate.snapshot)}
         onOverride={gate.overrideProof}
       />
     </SafeAreaView>
   );
+}
+
+/**
+ * Say what went wrong in words that name the fix.
+ *
+ * Each of these has a different remedy, and "could not post" leaves the user
+ * guessing which — install, log in, grant, or try again.
+ */
+function explain(result) {
+  switch (result.reason) {
+    case 'notInstalled':
+      return 'Beeper is not installed on this phone, so there is nothing to post through.';
+    case 'noPermission':
+      return 'Beeper has not given Free Radicals permission to send. Grant it in Settings, then try again.';
+    case 'unsupported':
+      return 'Posting through Beeper only works on Android.';
+    default:
+      return `Beeper did not accept the message${result.detail ? `: ${result.detail}` : '.'}`;
+  }
 }
 
 /**

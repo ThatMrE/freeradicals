@@ -118,9 +118,150 @@ class GateBridgeModule(private val context: ReactApplicationContext) :
         FeedGateService.stop(context)
     }
 
+    /* --- the phone-level gate, and Beeper --------------------------------- */
+
+    /**
+     * Turn the phone-level gate on or off, and say which Beeper chat a post
+     * goes to.
+     *
+     * Written straight to prefs rather than carried on the usual state mirror:
+     * the watcher reads this on an unlock, when no JavaScript is necessarily
+     * alive to be asked.
+     */
+    @ReactMethod
+    fun setDeviceGate(enabled: Boolean, beeperRoomId: String?) {
+        Log.i("FreeRadicals", "device gate: enabled=$enabled room=${beeperRoomId ?: "none"}")
+        GateState.writeDeviceGate(context, enabled, beeperRoomId)
+        if (enabled) startWatching() else FeedGateService.refresh(context)
+    }
+
+    /**
+     * Whether Beeper can actually be posted through right now.
+     *
+     * Four separate booleans rather than one: "you cannot post" is useless to
+     * someone who then has to guess whether to install Beeper, log into it,
+     * or grant a permission. Each failure has a different fix.
+     */
+    @ReactMethod
+    fun getBeeperStatus(promise: Promise) {
+        val installed = BeeperBridge.isInstalled(context)
+        val canRead = installed && BeeperBridge.hasPermission(context, BeeperBridge.READ_PERMISSION)
+        promise.resolve(
+            Arguments.createMap().apply {
+                putBoolean("installed", installed)
+                putBoolean("canRead", canRead)
+                putBoolean(
+                    "canSend",
+                    installed && BeeperBridge.hasPermission(context, BeeperBridge.SEND_PERMISSION),
+                )
+                // Installed and permitted but showing no chats is the signature
+                // of Beeper being installed and not logged in, which no
+                // permission prompt will fix.
+                putBoolean("hasChats", canRead && BeeperBridge.chats(context, limit = 1).isNotEmpty())
+                // The block screen runs in its own activity with no settings
+                // around it, so it has to be told where a post goes.
+                putString("roomId", GateState.beeperRoomId(context))
+                putBoolean("deviceGate", GateState.deviceGateEnabled(context))
+            },
+        )
+    }
+
+    /**
+     * Ask for Beeper's two runtime permissions.
+     *
+     * No callback is plumbed through: the result arrives in the activity's
+     * onRequestPermissionsResult, which this module does not own, and the UI
+     * has to re-read getBeeperStatus anyway once the user comes back from the
+     * prompt. Resolving with whether a prompt could even be shown is the honest
+     * answer to what this method can promise.
+     */
+    @ReactMethod
+    fun requestBeeperPermissions(promise: Promise) {
+        val activity = context.currentActivity
+        if (activity == null) {
+            promise.resolve(false)
+            return
+        }
+        activity.requestPermissions(
+            arrayOf(BeeperBridge.READ_PERMISSION, BeeperBridge.SEND_PERMISSION),
+            BEEPER_PERMISSION_REQUEST,
+        )
+        promise.resolve(true)
+    }
+
+    @ReactMethod
+    fun listBeeperChats(promise: Promise) {
+        promise.resolve(
+            Arguments.createArray().apply {
+                for (chat in BeeperBridge.chats(context)) {
+                    pushMap(
+                        Arguments.createMap().apply {
+                            putString("roomId", chat.roomId)
+                            putString("title", chat.title)
+                            putString("protocol", chat.protocol)
+                            putBoolean("oneToOne", chat.oneToOne)
+                        },
+                    )
+                }
+            },
+        )
+    }
+
+    /**
+     * Post through Beeper. This is the thing that buys the window.
+     *
+     * Resolves with what actually happened rather than throwing, because every
+     * failure here is one the user can act on and the screen has to say which.
+     * `sent` is true only when Beeper handed back an id; `confirmed` is a
+     * separate, weaker claim and may be null for "could not tell".
+     *
+     * The caller must not treat a null `confirmed` as a failure, and must not
+     * describe `sent` as "delivered": Beeper's docs do not say whether an
+     * accepted message has left the device.
+     */
+    @ReactMethod
+    fun postToBeeper(roomId: String, text: String, promise: Promise) {
+        when (val result = BeeperBridge.send(context, roomId, text)) {
+            is BeeperBridge.Result.Sent -> {
+                val confirmed = BeeperBridge.confirm(context, roomId, text)
+                Log.i("FreeRadicals", "posted to Beeper, confirmed=$confirmed")
+                promise.resolve(
+                    Arguments.createMap().apply {
+                        putBoolean("sent", true)
+                        putString("messageId", result.messageId)
+                        if (confirmed == null) putNull("confirmed")
+                        else putBoolean("confirmed", confirmed)
+                    },
+                )
+            }
+            else -> {
+                val (reason, detail) = when (result) {
+                    is BeeperBridge.Result.NotInstalled ->
+                        "notInstalled" to "Beeper is not installed on this phone"
+                    is BeeperBridge.Result.NoPermission ->
+                        "noPermission" to "Beeper has not been given permission to send for this app"
+                    is BeeperBridge.Result.Refused -> "refused" to result.why
+                    is BeeperBridge.Result.Sent -> "sent" to ""
+                }
+                Log.w("FreeRadicals", "Beeper post failed: $reason ($detail)")
+                promise.resolve(
+                    Arguments.createMap().apply {
+                        putBoolean("sent", false)
+                        putString("reason", reason)
+                        putString("detail", detail)
+                    },
+                )
+            }
+        }
+    }
+
     private fun open(intent: Intent) {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
+    }
+
+    private companion object {
+        const val BEEPER_PERMISSION_REQUEST = 7301
     }
 
     private fun hasUsageAccess(): Boolean {
@@ -153,6 +294,26 @@ object GateState {
             putStringSet("blockedApps", blockedApps)
         }
     }
+
+    /**
+     * The phone-level gate's own settings, kept apart from the per-app ones.
+     *
+     * These are written once from the settings screen rather than on every
+     * state change, because the watcher reads them on an unlock — a moment when
+     * no JavaScript is necessarily alive to be asked.
+     */
+    fun writeDeviceGate(context: Context, enabled: Boolean, beeperRoomId: String?) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putBoolean("deviceGate", enabled)
+            putString("beeperRoomId", beeperRoomId)
+        }
+    }
+
+    fun deviceGateEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("deviceGate", false)
+
+    fun beeperRoomId(context: Context): String? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("beeperRoomId", null)
 
     fun isOpen(context: Context): Boolean =
         System.currentTimeMillis() <

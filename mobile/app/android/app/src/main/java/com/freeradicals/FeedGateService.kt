@@ -40,6 +40,7 @@ class FeedGateService : Service() {
     private var lastSeen: String? = null
     private var lastComplained = 0L
     private var polling = false
+    private val deviceGate = DeviceGate(this)
 
     private val tick = object : Runnable {
         override fun run() {
@@ -71,6 +72,9 @@ class FeedGateService : Service() {
         if (!polling) {
             polling = true
             handler.post(tick)
+            // Registered from a live process, because ACTION_USER_PRESENT never
+            // reaches a manifest-declared receiver on Android 8+.
+            deviceGate.register()
         }
 
         // A window may have just opened; do not wait for the next tick.
@@ -97,7 +101,14 @@ class FeedGateService : Service() {
         }
         if (foreground == packageName) return
 
-        val watched = foreground in GateState.blockedApps(this)
+        // With the phone-level gate on and closed, every app counts — the
+        // launcher included. That is how the home button is answered without
+        // this app claiming the launcher role: becoming the default home app
+        // would mean shipping a real launcher, and a half-built one leaves the
+        // phone with no usable home screen the moment the gate opens. Reusing
+        // the watcher costs the same one second everything else here costs.
+        val deviceGateClosed = GateState.deviceGateEnabled(this) && !GateState.isOpen(this)
+        val watched = deviceGateClosed || foreground in GateState.blockedApps(this)
         // Logged once per app the watcher sees, not once a second: enough to
         // answer "did it see the app, and what did it decide" from a bug report
         // or a CI artifact, without filling the log.
@@ -120,6 +131,10 @@ class FeedGateService : Service() {
             Intent(this, BlockActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                 putExtra(BlockActivity.EXTRA_APP_ID, foreground)
+                putExtra(
+                    BlockActivity.EXTRA_MODE,
+                    if (deviceGateClosed) BlockActivity.MODE_DEVICE else BlockActivity.MODE_APP,
+                )
             },
         )
     }
@@ -222,6 +237,7 @@ class FeedGateService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
+        deviceGate.unregister()
         polling = false
         super.onDestroy()
     }

@@ -67,6 +67,63 @@ export const android = {
 };
 
 /**
+ * The phone-level gate, and posting through Beeper.
+ *
+ * Beeper has no cloud API a phone can call — its REST API is bound to
+ * localhost next to Beeper Desktop. What works on-device is Beeper Android's
+ * ContentProvider, which is the only documented programmatic send path and is
+ * labelled Experimental by Beeper. So every call here is written to fail
+ * toward "we could not confirm" rather than toward "you posted".
+ *
+ * Android only. iOS has no equivalent: nothing there lets one app send through
+ * another's account, and Screen Time cannot gate the unlock either.
+ */
+export const beeper = {
+  /**
+   * Four booleans, not one. "You cannot post" leaves the user guessing whether
+   * to install Beeper, log in, or grant a permission; each has a different fix.
+   */
+  async status() {
+    if (Platform.OS !== 'android' || !Native) {
+      return { installed: false, canRead: false, canSend: false, hasChats: false };
+    }
+    return Native.getBeeperStatus();
+  },
+
+  /** Resolves with whether a prompt could be shown, not with the answer. */
+  async requestPermissions() {
+    if (Platform.OS !== 'android' || !Native) return false;
+    return Native.requestBeeperPermissions();
+  },
+
+  async chats() {
+    if (Platform.OS !== 'android' || !Native) return [];
+    return Native.listBeeperChats();
+  },
+
+  /**
+   * Post, and report what actually happened.
+   *
+   * `sent` is true only when Beeper handed back an id. `confirmed` is a
+   * separate and weaker claim: null means "could not tell", which callers must
+   * not render as a failure. Neither means "delivered" — Beeper's docs do not
+   * say whether an accepted message has left the device.
+   */
+  async post(roomId, text) {
+    if (Platform.OS !== 'android' || !Native) {
+      return { sent: false, reason: 'unsupported', detail: 'Beeper posting is Android only' };
+    }
+    return Native.postToBeeper(roomId, text);
+  },
+
+  /** Turn the phone-level gate on, and say where a post goes. */
+  setDeviceGate(enabled, roomId) {
+    if (Platform.OS !== 'android' || !Native) return;
+    Native.setDeviceGate(enabled, roomId ?? null);
+  },
+};
+
+/**
  * iOS cannot draw over another app, so the enforcement is Screen Time:
  * FamilyControls asks for authorization, the user picks the apps themselves in
  * a system picker (the app never learns what they picked), and ManagedSettings

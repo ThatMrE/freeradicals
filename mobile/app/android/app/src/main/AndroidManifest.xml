@@ -26,6 +26,33 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!--
+      Beeper's own permissions, which it defines and prompts for at runtime. The
+      user can deny either, and the gate has to work sensibly when they do:
+      without SEND there is no way to post, and without READ there is no way to
+      list chats or confirm anything went.
+    -->
+    <uses-permission android:name="com.beeper.android.permission.READ_PERMISSION" />
+    <uses-permission android:name="com.beeper.android.permission.SEND_PERMISSION" />
+
+    <!--
+      Package visibility, and it is load-bearing rather than tidy-up.
+
+      From Android 11 an app cannot see another package unless it asks. Without
+      this entry getPackageInfo("com.beeper.android") throws NameNotFoundException
+      on a phone where Beeper is plainly installed, so the gate would report
+      "Beeper is not installed" to someone looking at its icon — and, worse,
+      queries to its provider would fail for a reason that looks nothing like
+      the cause.
+
+      One named package, not QUERY_ALL_PACKAGES: this asks to see Beeper, not to
+      enumerate what else is on the phone.
+    -->
+    <queries>
+        <package android:name="com.beeper.android" />
+        <provider android:authorities="com.beeper.api" />
+    </queries>
+
     <application
       android:name=".MainApplication"
       android:label="@string/app_name"

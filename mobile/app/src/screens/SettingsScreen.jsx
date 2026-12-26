@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 
 import { PLATFORMS, isPlatformEnabled } from '../../../../core/index.js';
-import { android, enforcementRequirements, hasNativeModule, ios } from '../native.js';
+import { android, beeper, enforcementRequirements, hasNativeModule, ios } from '../native.js';
 import { theme } from '../theme.js';
 
 /**
@@ -17,10 +17,24 @@ import { theme } from '../theme.js';
 export default function SettingsScreen({ gate, onBack }) {
   const { settings } = gate.snapshot;
   const [permissions, setPermissions] = useState({ usageAccess: false, overlay: false, screenTime: false });
+  const [bp, setBp] = useState({ installed: false, canRead: false, canSend: false, hasChats: false });
+  const [chats, setChats] = useState([]);
+  const [room, setRoom] = useState(null);
+  const [deviceGate, setDeviceGate] = useState(false);
 
   const refresh = useCallback(async () => {
     if (Platform.OS === 'android') setPermissions(await android.permissions());
     else setPermissions({ screenTime: await ios.isAuthorized() });
+
+    if (Platform.OS !== 'android') return;
+    const status = await beeper.status();
+    setBp(status);
+    setRoom(status.roomId || null);
+    setDeviceGate(Boolean(status.deviceGate));
+    // Only ask for chats once Beeper will actually answer. Querying without the
+    // read permission returns an empty list that looks exactly like "you have
+    // no chats", which is the wrong thing to tell someone.
+    setChats(status.canRead ? await beeper.chats() : []);
   }, []);
 
   useEffect(() => { refresh(); }, [refresh]);
@@ -89,6 +103,68 @@ export default function SettingsScreen({ gate, onBack }) {
         onChange={(v) => gate.updateSettings({ blockDuplicatePosts: v })}
       />
 
+      {Platform.OS === 'android' ? (
+        <>
+          <Text style={styles.section}>GATE THE WHOLE PHONE</Text>
+          <Text style={styles.note}>
+            Write something that posts through Beeper before the phone is yours.
+            This cannot sit in front of your PIN — nothing can — but it lands the
+            moment you unlock, and covers the home screen until a message goes.
+          </Text>
+
+          {!bp.installed ? (
+            <Text style={styles.note}>
+              Beeper is not installed, so there is nothing to post through yet.
+            </Text>
+          ) : null}
+
+          {bp.installed && !(bp.canRead && bp.canSend) ? (
+            <Pressable
+              style={styles.grant}
+              onPress={() => beeper.requestPermissions().then(refresh)}
+            >
+              <Text style={styles.grantText}>Let Free Radicals post through Beeper</Text>
+            </Pressable>
+          ) : null}
+
+          {bp.installed && bp.canRead && !bp.hasChats ? (
+            <Text style={styles.note}>
+              Beeper is installed and permitted but showing no chats, which
+              usually means it is not logged in yet. Open Beeper and sign in.
+            </Text>
+          ) : null}
+
+          {chats.length ? (
+            <>
+              <Text style={styles.note}>Post into:</Text>
+              {chats.slice(0, 12).map((c) => (
+                <Pressable
+                  key={c.roomId}
+                  style={[styles.chat, c.roomId === room ? styles.chatOn : null]}
+                  onPress={() => { setRoom(c.roomId); beeper.setDeviceGate(deviceGate, c.roomId); }}
+                >
+                  <Text style={styles.chatText}>{c.title}</Text>
+                  <Text style={styles.chatMeta}>{c.protocol}</Text>
+                </Pressable>
+              ))}
+            </>
+          ) : null}
+
+          <Toggle
+            label="Gate the phone, not just the feeds"
+            detail={room
+              ? 'Unlocking asks for something written, and sends it through Beeper.'
+              : 'Pick a chat above first — a gate with nowhere to post would never open.'}
+            value={deviceGate}
+            onChange={(on) => {
+              if (on && !room) return;
+              setDeviceGate(on);
+              beeper.setDeviceGate(on, room);
+            }}
+          />
+        </>
+      ) : null}
+
       <Text style={styles.section}>WHERE IT APPLIES</Text>
       {PLATFORMS.map((p) => (
         <Toggle
@@ -137,6 +213,20 @@ function NumberField({ label, detail, value, onChange }) {
 }
 
 const styles = StyleSheet.create({
+  note: { color: theme.muted, fontSize: 13, lineHeight: 19, marginBottom: 10 },
+  grant: {
+    backgroundColor: theme.accent, borderRadius: 10, paddingVertical: 11,
+    alignItems: 'center', marginBottom: 12,
+  },
+  grantText: { color: '#06070c', fontWeight: '700', fontSize: 14 },
+  chat: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    borderWidth: 1, borderColor: theme.line, borderRadius: 10,
+    paddingHorizontal: 12, paddingVertical: 10, marginBottom: 6,
+  },
+  chatOn: { borderColor: theme.accent },
+  chatText: { color: theme.text, fontSize: 14, flexShrink: 1 },
+  chatMeta: { color: theme.muted, fontSize: 11, marginLeft: 8 },
   page: { padding: 20, gap: 4, paddingBottom: 60 },
   title: { color: theme.text, fontSize: 22, fontWeight: '700', marginBottom: 8 },
   link: { color: theme.muted, fontSize: 15, marginBottom: 12 },

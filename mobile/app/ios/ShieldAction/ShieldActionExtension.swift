@@ -8,9 +8,18 @@ import ManagedSettings
 /// this is its own target with its own bundle.
 ///
 /// An extension cannot host a compose box — it is too limited, deliberately —
-/// so the primary button defers, which sends the user into Free Radicals where
-/// the block screen is waiting. That is the whole flow on iOS: shield, defer,
-/// write, publish, shield lowers.
+/// so the primary button defers.
+///
+/// What `.defer` does *not* do is open this app. A shield's button cannot
+/// launch an app at all; the response only tells the system how to treat the
+/// action it was given. So the real iOS flow has a manual step Android does
+/// not: shield, defer, the user opens Free Radicals themselves, writes,
+/// publishes, and the shield lowers. An earlier version of this comment said
+/// deferring "sends the user into Free Radicals", which was wishful.
+///
+/// Unverified on hardware, like everything else in this port: the claim above
+/// comes from Apple's own API semantics and developer reports, not from a
+/// device here.
 class ShieldActionExtension: ShieldActionDelegate {
 
     /// The token says which app or category was shielded. Nothing here needs to

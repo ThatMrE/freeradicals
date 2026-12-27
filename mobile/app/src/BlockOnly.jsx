@@ -5,7 +5,7 @@ import { getPlatform } from '../../../core/index.js';
 import { composeIntent } from '../../bridge/appIds.js';
 import { BlockScreen } from '../../bridge/BlockScreen.jsx';
 import { useGate } from '../../bridge/useGate.js';
-import { android, beeper, gateBridge } from './native.js';
+import { android, beeper, deviceGate, gateBridge } from './native.js';
 import { theme } from './theme.js';
 
 /**
@@ -26,7 +26,7 @@ export default function BlockOnly(props) {
   useEffect(() => {
     if (!device) return;
     let live = true;
-    beeper.status().then((s) => { if (live) setRoom(s.roomId || null); });
+    deviceGate.state().then((s) => { if (live) setRoom(s.roomId || null); });
     return () => { live = false; };
   }, [device]);
 
@@ -72,6 +72,7 @@ export default function BlockOnly(props) {
       <BlockScreen
         snapshot={gate.snapshot}
         appId={props.appId}
+        mode={props.mode}
         onSubmit={submit}
         onOpenComposer={() => openComposer(gate.snapshot)}
         onOverride={gate.overrideProof}

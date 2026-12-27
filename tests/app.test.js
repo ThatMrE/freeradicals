@@ -99,9 +99,12 @@ const ANDROID_ONLY = [
   // The phone-level gate and Beeper. iOS has no equivalent: nothing there lets
   // one app send through another's account, and Screen Time cannot gate the
   // unlock, so these are Android-only by the platform rather than by choice.
-  'getBeeperStatus', 'requestBeeperPermissions', 'listBeeperChats',
-  'postToBeeper', 'setDeviceGate',
+  'getBeeperStatus', 'requestBeeperPermissions', 'listBeeperChats', 'postToBeeper',
 ];
+// setDeviceGate is deliberately NOT in either list: both platforms export it.
+// iOS raises a Screen Time shield instead of an overlay, and buys the window
+// with having written rather than with a confirmed send, but the gate itself
+// exists on both and the JS calls one method.
 const IOS_ONLY = ['isAuthorized', 'requestAuthorization', 'presentAppPicker'];
 
 test('every platform-specific native call is guarded by a Platform check', () => {
@@ -503,4 +506,28 @@ test('the unlock receiver is registered in code, not declared in the manifest', 
   const service = read('mobile/app/android/app/src/main/java/com/freeradicals/FeedGateService.kt');
   assert.match(service, /deviceGate\.register\(\)/, 'the watcher must arm the device gate');
   assert.match(service, /deviceGate\.unregister\(\)/, 'and let go of it when it stops');
+});
+
+/**
+ * The phone gate must not borrow the feed gate's words.
+ *
+ * "This feed is locked" in front of someone whose whole phone is gated reads as
+ * a bug, and the sentence under it would promise to open a feed that was never
+ * what they were trying to reach.
+ */
+test('the phone gate says the phone is locked, not the feed', () => {
+  const screen = read('mobile/bridge/BlockScreen.jsx');
+
+  assert.match(screen, /BlockScreen\(\{[^}]*\bmode\b/,
+    'the block screen has to be told which gate it is drawing');
+  assert.match(screen, /const device = mode === 'device'/);
+  assert.match(screen, /heading: 'Your phone', inline: 'your phone'/,
+    'device mode needs its own words');
+
+  // And the shell has to actually hand the mode over — the screen cannot infer
+  // it. This was wrong once: BlockOnly accepted `mode`, used it to route the
+  // Beeper send, and never passed it down, so the phone gate rendered feed copy.
+  const shell = read('mobile/app/src/BlockOnly.jsx');
+  assert.match(shell, /mode=\{props\.mode\}/,
+    'BlockOnly must pass mode to BlockScreen, not just use it itself');
 });

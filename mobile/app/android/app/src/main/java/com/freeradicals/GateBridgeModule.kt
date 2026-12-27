@@ -136,6 +136,24 @@ class GateBridgeModule(private val context: ReactApplicationContext) :
     }
 
     /**
+     * The phone-wide gate's own state.
+     *
+     * Separate from getBeeperStatus, which answers a different question: whether
+     * Beeper can be posted through. The block screen runs in its own activity
+     * with no settings around it and needs the room; the settings screen needs
+     * the toggle's real value rather than assuming it starts off.
+     */
+    @ReactMethod
+    fun getDeviceGate(promise: Promise) {
+        promise.resolve(
+            Arguments.createMap().apply {
+                putBoolean("enabled", GateState.deviceGateEnabled(context))
+                putString("roomId", GateState.beeperRoomId(context))
+            },
+        )
+    }
+
+    /**
      * Whether Beeper can actually be posted through right now.
      *
      * Four separate booleans rather than one: "you cannot post" is useless to
@@ -158,10 +176,6 @@ class GateBridgeModule(private val context: ReactApplicationContext) :
                 // of Beeper being installed and not logged in, which no
                 // permission prompt will fix.
                 putBoolean("hasChats", canRead && BeeperBridge.chats(context, limit = 1).isNotEmpty())
-                // The block screen runs in its own activity with no settings
-                // around it, so it has to be told where a post goes.
-                putString("roomId", GateState.beeperRoomId(context))
-                putBoolean("deviceGate", GateState.deviceGateEnabled(context))
             },
         )
     }

@@ -303,32 +303,61 @@ test('every native method the Android module exports is reachable from the app',
   const kotlin = read('mobile/app/android/app/src/main/java/com/freeradicals/GateBridgeModule.kt');
   const exported = [...kotlin.matchAll(/@ReactMethod\s+fun (\w+)/g)].map((m) => m[1]);
 
-  const source = read('mobile/app/src/native.js');
-  const ast = parse(source, { sourceType: 'module', plugins: ['jsx'] });
-  const wrappers = [];
-  const walk = (node) => {
-    if (!node || typeof node !== 'object') return;
-    if ((node.type === 'ObjectMethod' || node.type === 'ClassMethod') && node.key?.name) {
-      wrappers.push({ name: node.key.name, body: source.slice(node.start, node.end) });
-    }
-    for (const key of Object.keys(node)) {
-      const value = node[key];
-      if (Array.isArray(value)) value.forEach(walk);
-      else if (value && typeof value.type === 'string') walk(value);
-    }
-  };
-  walk(ast.program);
+  // Any file that reaches for NativeModules is a bridge file. Naming one by
+  // path would mean a second bridge — credentials live apart from gate state,
+  // so there are two — reads as an unreachable method rather than a wrapped
+  // one, which is the opposite of what this test is for.
+  const bridges = SOURCES.filter((file) => readFileSync(file, 'utf8').includes('NativeModules'));
+  assert.ok(bridges.length >= 1, 'no bridge file found, so this test proves nothing');
 
-  const callers = SOURCES
-    .filter((file) => !file.endsWith(join('src', 'native.js')))
+  const wrappers = [];
+  for (const file of bridges) {
+    const source = readFileSync(file, 'utf8');
+    const ast = parse(source, { sourceType: 'module', plugins: ['jsx'] });
+    const walk = (node) => {
+      if (!node || typeof node !== 'object') return;
+      // A wrapper is any named function, however it is written: an object
+      // method (gate.submitPost), a plain exported function (seed), or a
+      // function assigned to a const. Recognising only object methods made
+      // the shape of the wrapper matter more than whether it existed.
+      if ((node.type === 'ObjectMethod' || node.type === 'ClassMethod') && node.key?.name) {
+        wrappers.push({ name: node.key.name, body: source.slice(node.start, node.end) });
+      }
+      if (node.type === 'FunctionDeclaration' && node.id?.name) {
+        wrappers.push({ name: node.id.name, body: source.slice(node.start, node.end) });
+      }
+      if (node.type === 'VariableDeclarator' && node.id?.name
+          && ['ArrowFunctionExpression', 'FunctionExpression'].includes(node.init?.type)) {
+        wrappers.push({ name: node.id.name, body: source.slice(node.start, node.end) });
+      }
+      for (const key of Object.keys(node)) {
+        const value = node[key];
+        if (Array.isArray(value)) value.forEach(walk);
+        else if (value && typeof value.type === 'string') walk(value);
+      }
+    };
+    walk(ast.program);
+  }
+
+  // core/ counts as a caller: it is shared, device-side code, and the PKCE
+  // flow there is the real consumer of the crypto the bridge exposes. Leaving
+  // it out would report a method as unreachable because the thing that calls
+  // it happens to live in the portable half.
+  const callers = [...SOURCES.filter((file) => !bridges.includes(file)),
+    ...jsFiles(join(ROOT, 'core'))]
     .map((file) => readFileSync(file, 'utf8'))
     .join('\n');
 
   for (const method of exported) {
     const wrapper = wrappers.find((w) => w.body.includes(`Native.${method}(`));
-    assert.ok(wrapper, `GateBridgeModule exports ${method}() and native.js never calls it`);
+    assert.ok(wrapper,
+      `GateBridgeModule exports ${method}() and no bridge file calls it`);
+    // Either call shape counts: `gate.submitPost(...)` on an object, or a
+    // bare `seed(...)` imported by name. Requiring the dot meant an imported
+    // function read as uncalled.
     assert.ok(
-      new RegExp(`\\.${wrapper.name}\\s*\\(`).test(callers),
+      new RegExp(`(^|[^\\w.])${wrapper.name}\\s*\\(|\\.${wrapper.name}\\s*\\(`, 'm')
+        .test(callers),
       `GateBridgeModule exports ${method}(), wrapped as ${wrapper.name}(), which nothing in the app calls`,
     );
   }

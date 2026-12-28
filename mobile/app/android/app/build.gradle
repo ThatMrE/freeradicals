@@ -116,4 +116,11 @@ dependencies {
     } else {
         implementation jscFlavor
     }
+
+    // EncryptedSharedPreferences, for OAuth tokens. An access token for
+    // someone's social account is a credential with real reach, and ordinary
+    // SharedPreferences is a world-readable-to-this-app plaintext XML file.
+    // The key lives in the Android keystore, which is hardware-backed on most
+    // devices, so the token is not recoverable from a filesystem dump alone.
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
 }

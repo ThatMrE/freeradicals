@@ -40,8 +40,12 @@ SHARED = ['FreeRadicals/GateState.swift', 'FreeRadicals/SelectionStore.swift',
 # GateBridge.m carries the RCT_EXTERN_MODULE macro. Leaving it out is the same
 # bug one layer down: the Swift compiles, the class exists, and React Native is
 # never told about it, so NativeModules.FreeRadicals is still undefined.
+# Keychain.swift is app-only, not SHARED: the monitor extension re-raises the
+# shield and never needs a token, so it has no business holding the code that
+# can read one.
 APP_SOURCES = ['FreeRadicals/AppDelegate.swift'] + SHARED +
-              ['FreeRadicals/GateBridge.swift', 'FreeRadicals/GateBridge.m']
+              ['FreeRadicals/GateBridge.swift', 'FreeRadicals/GateBridge.m',
+               'FreeRadicals/Keychain.swift']
 
 project = Xcodeproj::Project.open(PROJECT)
 app = project.targets.find { |t| t.name == APP } or abort "no #{APP} target"

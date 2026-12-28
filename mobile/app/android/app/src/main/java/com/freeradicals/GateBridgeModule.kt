@@ -282,6 +282,89 @@ class GateBridgeModule(private val context: ReactApplicationContext) :
      * describe `sent` as "delivered": Beeper's docs do not say whether an
      * accepted message has left the device.
      */
+    /**
+     * Random bytes, base64, from the platform CSPRNG.
+     *
+     * PKCE needs a verifier nobody can guess and the flow needs a `state`, and
+     * React Native ships no WebCrypto: there is no `crypto.getRandomValues`
+     * to call. Rather than take on a native crypto dependency for two
+     * primitives, these come off the bridge this app already has.
+     *
+     * Math.random() is not an option here and never becomes one. A guessable
+     * verifier defeats the entire point of PKCE, which is the only thing
+     * standing between an intercepted authorization code and someone else's
+     * social account.
+     */
+    @ReactMethod
+    fun randomBytes(length: Int, promise: Promise) {
+        val out = ByteArray(length)
+        java.security.SecureRandom().nextBytes(out)
+        promise.resolve(android.util.Base64.encodeToString(out, android.util.Base64.NO_WRAP))
+    }
+
+    /** SHA-256 of a UTF-8 string, base64. The other half of PKCE's S256. */
+    @ReactMethod
+    fun sha256(text: String, promise: Promise) {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8))
+        promise.resolve(android.util.Base64.encodeToString(digest, android.util.Base64.NO_WRAP))
+    }
+
+    /**
+     * Read an OAuth credential out of the keystore-backed store.
+     *
+     * Resolves null when there is nothing stored AND when the encrypted store
+     * cannot be opened. Both mean the same thing to the caller — there is no
+     * usable connection — and the recovery is identical: ask the user to
+     * connect again. What it deliberately does not do is fall back to plain
+     * preferences, which would put a social credential in cleartext on exactly
+     * the devices where something is already wrong.
+     */
+    @ReactMethod
+    fun secureGet(key: String, promise: Promise) {
+        try {
+            promise.resolve(SecureStore.get(context, key))
+        } catch (err: Exception) {
+            // Never log the key's value. The message says which key failed and
+            // the exception type, which is enough to debug a broken keystore.
+            Log.w(TAG, "secure read failed for $key: ${err.javaClass.simpleName}")
+            promise.resolve(null)
+        }
+    }
+
+    /**
+     * Write a credential, and say honestly whether it landed.
+     *
+     * This one rejects rather than swallowing the error. A failed write that
+     * read as success would, with Buffer's single-use refresh tokens, leave
+     * the spent token on disk and the live replacement nowhere — an account
+     * that can never refresh again and cannot explain why.
+     */
+    @ReactMethod
+    fun secureSet(key: String, value: String, promise: Promise) {
+        try {
+            SecureStore.set(context, key, value)
+            promise.resolve(true)
+        } catch (err: Exception) {
+            Log.w(TAG, "secure write failed for $key: ${err.javaClass.simpleName}")
+            promise.reject("secure_write_failed", "could not store $key")
+        }
+    }
+
+    /** Forget a credential. Used on disconnect and when a grant is dead. */
+    @ReactMethod
+    fun secureRemove(key: String, promise: Promise) {
+        try {
+            SecureStore.remove(context, key)
+            promise.resolve(true)
+        } catch (err: Exception) {
+            Log.w(TAG, "secure remove failed for $key: ${err.javaClass.simpleName}")
+            // A credential we cannot delete is worse than one we cannot read,
+            // so this is reported rather than hidden.
+            promise.reject("secure_remove_failed", "could not remove $key")
+        }
+    }
+
     @ReactMethod
     fun postToBeeper(roomId: String, text: String, promise: Promise) {
         when (val result = BeeperBridge.send(context, roomId, text)) {

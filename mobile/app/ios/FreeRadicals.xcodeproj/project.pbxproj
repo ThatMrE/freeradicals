@@ -18,6 +18,7 @@
 		4F7ADDDF37A293BBC01B2072 /* DeviceActivityMonitor.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 8BD3AD9013EB2B66398A47CC /* DeviceActivityMonitor.appex */; };
 		5C865515628545DB7C088640 /* GateState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EE391219252728F2115726B /* GateState.swift */; };
 		6AAA2599F7D2A7C1AB5B5B85 /* ShieldAction.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = FBAEDE405ACD445358CEBEF6 /* ShieldAction.appex */; };
+		70B765DBECEC730EC5AEA48B /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0939F2C23B1F5F6C0241E3 /* Keychain.swift */; };
 		761780ED2CA45674006654EE /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EC2CA45674006654EE /* AppDelegate.swift */; };
 		8044672D882D64170E6AD829 /* SelectionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56E84F956D1F3386EE72EC82 /* SelectionStore.swift */; };
 		81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */; };
@@ -93,6 +94,7 @@
 		A099BAF54693694D296EBC09 /* ShieldConfiguration.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShieldConfiguration.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B5E9627156085940DB080AB7 /* GateBridge.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = GateBridge.m; path = FreeRadicals/GateBridge.m; sourceTree = "<group>"; };
 		C2E3E5EE22E3D6D49B1D2E3A /* Shield.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Shield.swift; path = FreeRadicals/Shield.swift; sourceTree = "<group>"; };
+		DD0939F2C23B1F5F6C0241E3 /* Keychain.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Keychain.swift; path = FreeRadicals/Keychain.swift; sourceTree = "<group>"; };
 		E0AD7D8177670270FB04695C /* GateMonitorExtension.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = GateMonitorExtension.swift; path = DeviceActivityMonitor/GateMonitorExtension.swift; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 		FBAEDE405ACD445358CEBEF6 /* ShieldAction.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShieldAction.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -147,6 +149,7 @@
 				2CAE2A98DC75279CB5821FC7 /* Shield.swift */,
 				1EA3420A6535C5CE4D6F79D6 /* GateBridge.swift */,
 				B5E9627156085940DB080AB7 /* GateBridge.m */,
+				DD0939F2C23B1F5F6C0241E3 /* Keychain.swift */,
 			);
 			name = FreeRadicals;
 			sourceTree = SOURCE_ROOT;
@@ -472,6 +475,7 @@
 				1A968FCC3C4EB6CEAE8C7585 /* Shield.swift in Sources */,
 				371CC6F39A689C717AAFBC28 /* GateBridge.swift in Sources */,
 				48639DEB1005B6EBF69010CD /* GateBridge.m in Sources */,
+				70B765DBECEC730EC5AEA48B /* Keychain.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -1,3 +1,4 @@
+import CryptoKit
 import DeviceActivity
 import FamilyControls
 import ManagedSettings
@@ -150,6 +151,79 @@ class GateBridge: NSObject {
 
             let picker = UIHostingController(rootView: AppPickerView())
             root.present(picker, animated: true)
+        }
+    }
+
+    // MARK: - Crypto for PKCE
+
+    /// Random bytes, base64, from the system CSPRNG.
+    ///
+    /// React Native has no WebCrypto, and a guessable PKCE verifier would
+    /// defeat the only protection an intercepted authorization code has.
+    @objc
+    func randomBytes(_ length: NSNumber,
+                     resolver resolve: @escaping RCTPromiseResolveBlock,
+                     rejecter reject: @escaping RCTPromiseRejectBlock) {
+        var bytes = [UInt8](repeating: 0, count: length.intValue)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        guard status == errSecSuccess else {
+            // Failing loudly beats falling back to a weak source.
+            reject("random_failed", "the system CSPRNG refused", nil)
+            return
+        }
+        resolve(Data(bytes).base64EncodedString())
+    }
+
+    /// SHA-256 of a UTF-8 string, base64.
+    @objc
+    func sha256(_ text: String,
+                resolver resolve: @escaping RCTPromiseResolveBlock,
+                rejecter reject: @escaping RCTPromiseRejectBlock) {
+        let digest = SHA256.hash(data: Data(text.utf8))
+        resolve(Data(digest).base64EncodedString())
+    }
+
+    // MARK: - Secure storage
+
+    /// Read a credential from the keychain.
+    ///
+    /// Resolves null when absent, matching Android's `secureGet`. The caller
+    /// cannot tell "nothing stored" from "unreadable", and does not need to:
+    /// both mean there is no usable connection and the fix is to connect
+    /// again.
+    @objc
+    func secureGet(_ key: String,
+                   resolver resolve: @escaping RCTPromiseResolveBlock,
+                   rejecter reject: @escaping RCTPromiseRejectBlock) {
+        resolve(Keychain.get(key))
+    }
+
+    /// Write a credential, rejecting if it did not land.
+    ///
+    /// A failed write reported as success would, with a rotating single-use
+    /// refresh token, strand the account: the spent token stays on disk and
+    /// the live replacement is lost.
+    @objc
+    func secureSet(_ key: String,
+                   value: String,
+                   resolver resolve: @escaping RCTPromiseResolveBlock,
+                   rejecter reject: @escaping RCTPromiseRejectBlock) {
+        if Keychain.set(key, value) {
+            resolve(true)
+        } else {
+            reject("secure_write_failed", "could not store \(key)", nil)
+        }
+    }
+
+    /// Forget a credential.
+    @objc
+    func secureRemove(_ key: String,
+                      resolver resolve: @escaping RCTPromiseResolveBlock,
+                      rejecter reject: @escaping RCTPromiseRejectBlock) {
+        if Keychain.remove(key) {
+            resolve(true)
+        } else {
+            reject("secure_remove_failed", "could not remove \(key)", nil)
         }
     }
 

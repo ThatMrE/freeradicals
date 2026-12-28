@@ -17,3 +17,6 @@ build/
 # artifact into the history for good. Sideloadable builds belong on the
 # releases page, not in the tree.
 *.apk
+
+.claude/skills/harness/
+.claude/skills/other-models/

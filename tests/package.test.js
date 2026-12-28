@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -154,4 +154,135 @@ test('permissions stay minimal and justified', () => {
   assert.equal(m.host_permissions.includes('*://*/*'), false,
     'host access must stay enumerated, never a wildcard');
   assert.deepEqual(m.optional_host_permissions, ['*://*/*']);
+});
+
+/**
+ * The override that keeps a vulnerable transitive dependency out.
+ *
+ * `css-what` reaches this repo only through web-ext's linting chain
+ * (web-ext -> cheerio -> cheerio-select / css-select -> css-what), and every
+ * 6.x release is vulnerable while css-select still pins `^6.1.0`. There is no
+ * upstream release that resolves it: Dependabot gave up with
+ * `security_update_not_possible`. The override forces the patched major, which
+ * was checked selector-by-selector against the version it replaces.
+ *
+ * These two tests exist because an override is silent when it stops working:
+ * drop it, or let a future install reintroduce a 6.x, and nothing fails.
+ */
+test('css-what is overridden past the vulnerable 6.x line', () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(
+    pkg.overrides?.['css-what'], '^8.1.0',
+    'the css-what override is gone; web-ext pulls a vulnerable 6.x without it',
+  );
+});
+
+test('no vulnerable css-what survives in the lockfile', () => {
+  const lock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'));
+  const stale = Object.entries(lock.packages || {})
+    .filter(([path]) => /(^|\/)css-what$/.test(path))
+    .filter(([, meta]) => Number((meta.version || '0').split('.')[0]) < 8)
+    .map(([path, meta]) => `${path}@${meta.version}`);
+  assert.deepEqual(
+    stale, [],
+    `the lockfile still resolves a vulnerable css-what: ${stale.join(', ')}`,
+  );
+});
+
+/**
+ * The second override, and the reason it is scoped.
+ *
+ * `multimatch@8` — the newest there is — pins `minimatch@^10.2.2`, and every
+ * minimatch up to 11.0.7 is vulnerable, so this is the same dead end css-what
+ * was: no upstream release fixes it. `npm audit fix` loops on it forever.
+ *
+ * The override is written as `multimatch.minimatch` rather than a bare
+ * `minimatch` on purpose. eslint's chain carries its own `minimatch@^3`, which
+ * is outside the advisory, and a blanket override would drag that to 11 for no
+ * reason and every chance of breaking it. That distinction is invisible in the
+ * diff, so it is asserted here.
+ */
+test('minimatch is overridden only where it is vulnerable', () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(
+    pkg.overrides?.multimatch?.minimatch, '^11.0.8',
+    'the scoped minimatch override is gone; multimatch pulls a vulnerable 10.x without it',
+  );
+  assert.equal(
+    pkg.overrides?.minimatch, undefined,
+    'minimatch is overridden globally; that reaches eslint’s own 3.x, which is not vulnerable',
+  );
+});
+
+test('the lockfile keeps each minimatch on the version its parent needs', () => {
+  const lock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'));
+  const at = (path) => lock.packages?.[path]?.version;
+
+  const underMultimatch = at('node_modules/multimatch/node_modules/minimatch');
+  assert.ok(
+    underMultimatch && Number(underMultimatch.split('.')[0]) >= 11,
+    `multimatch resolves minimatch@${underMultimatch}, which is still vulnerable`,
+  );
+
+  const topLevel = at('node_modules/minimatch');
+  assert.ok(
+    topLevel && Number(topLevel.split('.')[0]) === 3,
+    `eslint’s minimatch moved to ${topLevel}; the override was meant to leave it alone`,
+  );
+});
+
+// A test file that nothing runs is worse than no test file: it reports green
+// from the editor and never runs in CI. The test script names its files one by
+// one, so a new file is silently orphaned until someone remembers. This caught
+// tests/prompts.test.js on the commit that added it.
+test('npm test runs every test file in tests/', () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  const script = pkg.scripts.test;
+  const files = readdirSync(new URL('./', import.meta.url))
+    .filter((name) => name.endsWith('.test.js'));
+
+  assert.ok(files.length > 0, 'no test files found at all');
+  for (const name of files) {
+    assert.ok(
+      script.includes(`tests/${name}`),
+      `tests/${name} exists but npm test never runs it — add it to the test script`,
+    );
+  }
+});
+
+// parse5's DoS advisory (GHSA-wp8c-jm64-5g84, <8.1.1) reaches us only through
+// addons-linter's cheerio. npm's own suggested fix was to downgrade web-ext
+// 10.9.0 -> 6.8.0; 8.1.1 is a real release, so an override is the smaller move.
+// Verified: AMO lint over a built Firefox package still passes on 8.1.1.
+test('parse5 is overridden past the line with the DoS advisory', () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(pkg.overrides?.parse5, '^8.1.1');
+});
+
+// NOT overridden on purpose. Two attempts, both recorded here so nobody spends
+// an evening rediscovering them:
+//
+//   1. domutils alone. The advisories cap at <=4.0.2 and the first fixed
+//      release is 4.1.x, so it reads like a one-line fix. domutils 4 drops
+//      `isTag` from the default adapter and the css-select under cheerio still
+//      calls it: addons-linter dies with "adapter.isTag is not a function".
+//   2. domutils 4 + css-select 7, since css-select 7 is the first to ask for
+//      domutils ^4.0.2. It gets one layer further and then dies with
+//      "css_select_1._compileToken is not a function": css-select 7 dropped the
+//      internal that cheerio-select 2.1.0 imports, and 2.1.0 is the latest
+//      cheerio-select there is — it still declares css-select ^5.1.0.
+//
+// So the whole published cheerio stack (cheerio 1.2.0 -> cheerio-select 2.1.0
+// -> css-select ^5 -> domutils ^3) sits on the vulnerable line, and no
+// combination of released versions moves addons-linter off it. Overriding
+// trades a DoS in a parser that only ever reads our own extension for a release
+// gate that cannot lint at all. When this does become fixable it will be
+// because cheerio-select published a release taking css-select 7 — check that
+// first, then re-try attempt 2.
+test('domutils is left alone until its consumers can take version 4', () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(pkg.overrides?.domutils, undefined,
+    'overriding domutils to 4.x breaks addons-linter — see the comment above');
+  assert.equal(pkg.overrides?.['css-select'], undefined,
+    'css-select 7 breaks cheerio-select — see the comment above');
 });

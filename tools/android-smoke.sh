@@ -67,9 +67,30 @@ wait_for_resumed() {
   return 1
 }
 
+# uiautomator refuses to dump while the screen is still animating, and it
+# leaves the previous dump on the device when it does. Pulling that back is
+# worse than no dump at all: it reads as a screen that is no longer there. Clear
+# the file first, so a failed dump is an empty artifact rather than a stale one.
 dump_ui() {
+  rm -f "$ARTIFACTS/$1.xml"
+  adb shell rm -f /sdcard/ui.xml > /dev/null 2>&1 || true
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
   adb pull /sdcard/ui.xml "$ARTIFACTS/$1.xml" > /dev/null 2>&1 || true
+  [ -s "$ARTIFACTS/$1.xml" ]
+}
+
+# Only the text a person could read, not the whole dump: a package name in an
+# attribute contains "instagram" whatever is on screen, which is how one check
+# first reported a pass over a launcher screenshot.
+screen_text() {
+  python3 -c '
+import html, re, sys
+try:
+    xml = open(sys.argv[1], encoding="utf-8").read()
+except OSError:
+    sys.exit(0)
+print(" ".join(html.unescape(m) for m in re.findall(r"text=\"([^\"]+)\"", xml)))
+' "$ARTIFACTS/$1.xml" 2>/dev/null || true
 }
 
 # Tap the middle of the first node whose text contains $1 (case-insensitive).
@@ -158,18 +179,11 @@ else
 fi
 sleep 2
 shot 02-blocked
-dump_ui block-screen
+dump_ui block-screen || printf '   note: the screen would not dump\n'
 
 settle
 say "What it says"
-# Only the text the user can read, not the whole dump: a package name in an
-# attribute contains "instagram" whatever is on screen, which is how this
-# check first reported a pass over a launcher screenshot.
-on_screen=$(python3 -c '
-import html, re, sys
-xml = open(sys.argv[1], encoding="utf-8").read()
-print(" ".join(html.unescape(m) for m in re.findall(r"text=\"([^\"]+)\"", xml)))
-' "$ARTIFACTS/block-screen.xml" 2>/dev/null || true)
+on_screen=$(screen_text block-screen)
 if [ "$blocked" = 0 ]; then
   skip 'nothing to read: the block screen never appeared'
 else
@@ -192,19 +206,35 @@ else
 # guessing a sleep. The first run tapped while 11 characters were still in
 # flight.
 adb shell input text "${POST// /%s}"
+# Typing cannot move the gate by itself, so if the block screen is no longer in
+# front, something dismissed it. Report that here, where the logcat still says
+# why, rather than leaving it to be inferred from a missing character count.
+if ! resumed | grep -q "$BLOCK_ACTIVITY"; then
+  bad "the block screen went away while the post was being written: $(resumed)"
+  printf '   what the gate and the watcher did:\n'
+  adb logcat -d -s FreeRadicals:V ReactNativeJS:V | tail -30 | sed 's/^/     /'
+fi
 typed=''
 for _ in $(seq 1 15); do
   sleep 1
-  dump_ui composed
-  now=$(grep -o 'text="[0-9]\+ / 25"' "$ARTIFACTS/composed.xml" 2>/dev/null | head -1)
+  dump_ui composed || true
+  # `set -e` plus `pipefail` makes a no-match grep in an assignment fatal, and a
+  # fatal assignment here killed the whole run: no FAIL line, no logcat, no
+  # later artifacts, just a shell exit code. A look at the screen must never be
+  # able to end the run.
+  now=$(grep -o 'text="[0-9]\+ / 25"' "$ARTIFACTS/composed.xml" 2>/dev/null | head -1 || true)
   [ -n "$now" ] && [ "$now" = "$typed" ] && break
   typed="$now"
 done
 shot 03-written
 if [ -n "$typed" ]; then
-  ok "the composer counted what was typed: ${typed#text=\"}"
+  count="${typed#text=\"}"
+  ok "the composer counted what was typed: ${count%\"}"
 else
   bad 'the composer never showed a character count'
+  printf '   what was on screen instead: %s\n' "$(screen_text composed)"
+  printf '   resumed activity: %s\n' "$(resumed)"
+  adb logcat -d -s FreeRadicals:V ReactNativeJS:V AndroidRuntime:E | tail -30 | sed 's/^/     /'
 fi
 
 # The soft keyboard covers the bottom of the screen, including the button —
@@ -212,7 +242,7 @@ fi
 # the IME; BACK would reach the activity, which deliberately refuses it.
 adb shell input keyevent 111
 sleep 2
-dump_ui composed
+dump_ui composed || printf '   note: the screen would not dump; the tap below is working blind\n'
 if tap_text 'post & open' composed; then
   ok 'tapped the post button'
 else

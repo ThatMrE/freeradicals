@@ -2,6 +2,7 @@
   "name": "freeradicals-app",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Free Radicals for iOS and Android — the same gate as the browser extension, over your feed apps.",
   "scripts": {
     "android": "react-native run-android",

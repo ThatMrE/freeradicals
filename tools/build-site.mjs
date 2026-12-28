@@ -28,6 +28,8 @@ const DOWNLOADS = join(SITE, 'downloads');
 const TARGETS = ['chrome', 'edge', 'firefox'];
 
 const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+const ORIGIN = 'https://free-radicals.netlify.app';
+const SHARE_IMAGE = `${ORIGIN}/img/01-blocked.jpg`;
 
 /* ---------- markdown ---------- */
 
@@ -117,7 +119,8 @@ const BRAND = `<svg viewBox="0 0 100 100" aria-hidden="true">
         <circle cx="79" cy="21" r="11" fill="#7c8cff"/>
       </svg>`;
 
-function page({ title, description, body }) {
+function page({ title, description, path, body }) {
+  const url = `${ORIGIN}${path}`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -125,7 +128,20 @@ function page({ title, description, body }) {
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${escapeHtml(title)}</title>
 <meta name="description" content="${escapeHtml(description)}" />
-<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="canonical" href="${url}" />
+<meta name="theme-color" content="#0b0d12" />
+<meta property="og:site_name" content="Free Radicals" />
+<meta property="og:title" content="${escapeHtml(title)}" />
+<meta property="og:description" content="${escapeHtml(description)}" />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="${url}" />
+<meta property="og:image" content="${SHARE_IMAGE}" />
+<meta property="og:image:alt" content="The Free Radicals block screen covering a social feed." />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="${escapeHtml(title)}" />
+<meta name="twitter:description" content="${escapeHtml(description)}" />
+<meta name="twitter:image" content="${SHARE_IMAGE}" />
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
 <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
@@ -170,6 +186,7 @@ const sourceLink = 'https://github.com/ThatMrE/freeradicals/blob/HEAD/docs/PRIVA
 const privacyHtml = page({
   title: 'Privacy — Free Radicals',
   description: 'What Free Radicals stores, what it can see, and what leaves your machine (nothing).',
+  path: '/privacy.html',
   body: [
     `<p class="updated">Version ${version} &middot; <a href="${sourceLink}">this page is rendered from the repository</a></p>`,
     renderMarkdown(privacyMd),

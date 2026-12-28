@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!--
+    Every target that touches Screen Time needs this, not just the app. Apple
+    grants it on request; signing fails without it.
+  -->
+  <key>com.apple.developer.family-controls</key>
+  <true/>
+
+  <!--
+    The app and all three extensions are separate processes. The App Group is
+    the only place they can read the same gate state. If one target is missing
+    it, the shield never lifts — and it fails only on a device, where the
+    simulator would have let it pass.
+  -->
+  <key>com.apple.security.application-groups</key>
+  <array>
+    <string>group.com.freeradicals</string>
+  </array>
+</dict>
+</plist>

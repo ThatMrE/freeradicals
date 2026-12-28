@@ -23,7 +23,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const wantMobile = process.argv.includes('--mobile');
 const results = [];
 
-function run(name, command, args, { required = true, env = {} } = {}) {
+function run(name, command, args, { required = true, env = {}, skipOn, skipWhy } = {}) {
   process.stdout.write(`\n── ${name} ${'─'.repeat(Math.max(0, 58 - name.length))}\n`);
   const started = Date.now();
   const res = spawnSync(command, args, {
@@ -32,6 +32,12 @@ function run(name, command, args, { required = true, env = {} } = {}) {
     env: { ...process.env, ...env },
   });
   const ms = Date.now() - started;
+  // A check can report that it could not run, which is neither a pass nor a
+  // failure to ship on. It still prints as a skip, and skips are never passes.
+  if (skipOn !== undefined && res.status === skipOn) {
+    results.push({ name, state: 'skip', required: false, why: skipWhy, ms });
+    return false;
+  }
   const ok = res.status === 0;
   results.push({ name, state: ok ? 'pass' : 'fail', required, ms });
   return ok;
@@ -86,7 +92,18 @@ if (webExt.status === 0) {
 /* 6. Mobile. ---------------------------------------------------------------- */
 run('mobile release readiness', node, ['tools/deploy/mobile.mjs'], { required: wantMobile });
 
-/* 7. Store deployers reach the point of needing credentials. ---------------- */
+/* 7. Known advisories in everything we install. ----------------------------- */
+// The overrides that hold css-what and minimatch past their vulnerable majors
+// are guarded by tests that read the lockfile. Those catch an override being
+// dropped; they cannot catch a new advisory filed against something already
+// installed, because nothing in the lockfile changes when that happens. Only
+// asking the registry does, so a release asks.
+run('dependency advisories', node, ['tools/audit.mjs'], {
+  skipOn: 3,
+  skipWhy: 'could not reach the registry — advisories unknown, NOT none',
+});
+
+/* 8. Store deployers reach the point of needing credentials. ---------------- */
 for (const store of ['chrome', 'edge', 'firefox']) {
   run(`deploy dry run (${store})`, node, [`tools/deploy/${store}.mjs`, '--dry-run']);
 }

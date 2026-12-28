@@ -23,21 +23,51 @@ class GateBridge: NSObject {
         let status = state["status"] as? String ?? "locked"
         let until = state["unlockedUntil"] as? Double ?? 0
 
-        let next = GateState(status: status, unlockedUntil: until)
+        // The phone-wide setting is the user's, not this update's: carry it
+        // forward rather than letting every state change reset it to false.
+        let next = GateState(status: status,
+                             unlockedUntil: until,
+                             deviceGate: GateState.load().deviceGate)
         next.save()
         apply(next)
     }
 
+    /// Turn the phone-wide gate on or off.
+    ///
+    /// Mirrors Android's method of the same name, with one difference the UI has
+    /// to say out loud: there is no roomId, because nothing on iOS can send
+    /// through Beeper. Android's gate is bought with a message that provably
+    /// left; this one is bought with having written.
+    @objc(setDeviceGate:roomId:)
+    func setDeviceGate(_ enabled: Bool, roomId: NSString?) {
+        let current = GateState.load()
+        let next = GateState(status: current.status,
+                             unlockedUntil: current.unlockedUntil,
+                             deviceGate: enabled)
+        next.save()
+        apply(next)
+    }
+
+    /// The phone-wide gate's own state.
+    ///
+    /// Without this the settings toggle would start at false every launch and
+    /// show the gate as off while it was on — inviting someone to "turn it on"
+    /// and actually turn it off.
+    @objc(getDeviceGate:rejecter:)
+    func getDeviceGate(_ resolve: @escaping RCTPromiseResolveBlock,
+                       rejecter reject: @escaping RCTPromiseRejectBlock) {
+        // roomId is always null: nothing on iOS can send through Beeper. It is
+        // returned anyway so one JS shape serves both platforms.
+        resolve(["enabled": GateState.load().deviceGate, "roomId": NSNull()])
+    }
+
     /// Raise or lower the shield, and schedule the re-raise.
     private func apply(_ state: GateState) {
-        guard let selection = SelectionStore.load() else { return }
-
         if state.isOpen {
-            store.shield.applications = nil
+            Shield.lower(store)
             scheduleRelock(at: state.unlockedUntil)
         } else {
-            store.shield.applications = selection.applicationTokens
-            store.shield.applicationCategories = .specific(selection.categoryTokens)
+            Shield.raise(store, deviceGate: state.deviceGate)
             center.stopMonitoring([Self.window])
         }
     }
@@ -104,21 +134,5 @@ struct AppPickerView: View {
     var body: some View {
         FamilyActivityPicker(selection: $selection)
             .onChange(of: selection) { _, new in SelectionStore.save(new) }
-    }
-}
-
-/// The chosen apps, shared with the extensions through the App Group.
-enum SelectionStore {
-    private static let key = "selection"
-
-    static func load() -> FamilyActivitySelection? {
-        guard let data = GateState.suite.data(forKey: key) else { return nil }
-        return try? JSONDecoder().decode(FamilyActivitySelection.self, from: data)
-    }
-
-    static func save(_ selection: FamilyActivitySelection) {
-        if let data = try? JSONEncoder().encode(selection) {
-            GateState.suite.set(data, forKey: key)
-        }
     }
 }

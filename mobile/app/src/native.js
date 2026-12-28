@@ -67,6 +67,98 @@ export const android = {
 };
 
 /**
+ * The phone-level gate, and posting through Beeper.
+ *
+ * Beeper has no cloud API a phone can call — its REST API is bound to
+ * localhost next to Beeper Desktop. What works on-device is Beeper Android's
+ * ContentProvider, which is the only documented programmatic send path and is
+ * labelled Experimental by Beeper. So every call here is written to fail
+ * toward "we could not confirm" rather than toward "you posted".
+ *
+ * Android only. iOS has no equivalent: nothing there lets one app send through
+ * another's account, and Screen Time cannot gate the unlock either.
+ */
+export const beeper = {
+  /**
+   * Four booleans, not one. "You cannot post" leaves the user guessing whether
+   * to install Beeper, log in, or grant a permission; each has a different fix.
+   */
+  async status() {
+    if (Platform.OS !== 'android' || !Native) {
+      return { installed: false, canRead: false, canSend: false, hasChats: false };
+    }
+    return Native.getBeeperStatus();
+  },
+
+  /** Resolves with whether a prompt could be shown, not with the answer. */
+  async requestPermissions() {
+    if (Platform.OS !== 'android' || !Native) return false;
+    return Native.requestBeeperPermissions();
+  },
+
+  async chats() {
+    if (Platform.OS !== 'android' || !Native) return [];
+    return Native.listBeeperChats();
+  },
+
+  /**
+   * Post, and report what actually happened.
+   *
+   * `sent` is true only when Beeper handed back an id. `confirmed` is a
+   * separate and weaker claim: null means "could not tell", which callers must
+   * not render as a failure. Neither means "delivered" — Beeper's docs do not
+   * say whether an accepted message has left the device.
+   */
+  async post(roomId, text) {
+    if (Platform.OS !== 'android' || !Native) {
+      return { sent: false, reason: 'unsupported', detail: 'Beeper posting is Android only' };
+    }
+    return Native.postToBeeper(roomId, text);
+  },
+
+};
+
+/**
+ * The phone-level gate, which both platforms have — in different strengths.
+ *
+ * Android watches the foreground app and covers it, and the window is bought
+ * with a message that provably left through Beeper. iOS raises a Screen Time
+ * shield over every app and web category, and the window is bought with having
+ * written, because nothing on iOS can send through another app's account.
+ *
+ * Neither can gate the passcode itself. Nothing may precede it on either OS.
+ */
+export const deviceGate = {
+  /**
+   * Turn it on, and on Android say which Beeper chat a post goes to.
+   *
+   * `roomId` is meaningless on iOS and passed as null; the native signatures
+   * match so one call serves both rather than the UI branching here.
+   */
+  set(enabled, roomId) {
+    if (!Native) return;
+    Native.setDeviceGate(enabled, roomId ?? null);
+  },
+
+  /**
+   * What the gate is currently set to.
+   *
+   * Asked rather than assumed: a settings screen that starts the toggle at
+   * false shows the gate as off while it is on, and the next tap turns it off
+   * while looking like it turns it on.
+   */
+  async state() {
+    if (!Native) return { enabled: false, roomId: null };
+    return Native.getDeviceGate();
+  },
+
+  /** Whether a post on this platform can actually be sent and checked. */
+  get verifiable() {
+    return Platform.OS === 'android';
+  },
+};
+
+/**
  * iOS cannot draw over another app, so the enforcement is Screen Time:
  * FamilyControls asks for authorization, the user picks the apps themselves in
  * a system picker (the app never learns what they picked), and ManagedSettings

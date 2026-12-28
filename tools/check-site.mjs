@@ -55,6 +55,24 @@ if (!csp) {
   }
 }
 
+// Link previews ignore a relative og:image, and a page with no title is what
+// a shared link falls back to the URL for. Both are invisible when you open
+// the file yourself.
+for (const pageName of pages) {
+  const html = readFileSync(join(SITE, pageName), 'utf8');
+  if (!/<title>[^<]+<\/title>/.test(html)) problems.push(`${pageName} has no <title>`);
+  if (!/<meta name="description" content="[^"]+"/.test(html)) {
+    problems.push(`${pageName} has no meta description`);
+  }
+  if (!/property="og:title"/.test(html) || !/property="og:description"/.test(html)) {
+    problems.push(`${pageName} is missing Open Graph title or description`);
+  }
+  if (!/property="og:image" content="https:\/\/[^"]+"/.test(html)) {
+    problems.push(`${pageName} og:image is missing or not an absolute URL`);
+  }
+  if (!/rel="icon" href="\/favicon\.svg"/.test(html)) problems.push(`${pageName} has no favicon`);
+}
+
 if (!pages.includes('privacy.html')) problems.push('privacy.html was not generated');
 if (!existsSync(join(SITE, 'downloads/checksums.txt'))) problems.push('downloads/checksums.txt missing');
 

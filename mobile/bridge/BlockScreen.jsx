@@ -14,18 +14,24 @@ import { platformForAppId } from './appIds.js';
  * blocked app comes to the foreground. On iOS it is the screen the Screen Time
  * shield's "unblock" button opens. See mobile/README.md.
  */
-export function BlockScreen({ snapshot, onSubmit, onOpenComposer, onOverride, appId }) {
+export function BlockScreen({ snapshot, onSubmit, onOpenComposer, onOverride, appId, mode }) {
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const { settings, stats, status } = snapshot;
   const platform = getPlatform(snapshot.session?.platformId) || null;
+  // The phone-level gate is not guarding a feed, so it must not borrow the
+  // feed's words. Saying "this feed is locked" when what is locked is the whole
+  // phone is the kind of copy that makes someone think the app is broken.
+  const device = mode === 'device';
   // `heading` opens a sentence, `inline` sits inside one. They differ only when
   // the app is one we do not recognise: "This feed" against "this feed".
-  const { heading, inline } = platform
-    ? { heading: platform.name, inline: platform.name }
-    : appLabel(appId);
+  const { heading, inline } = device
+    ? { heading: 'Your phone', inline: 'your phone' }
+    : platform
+      ? { heading: platform.name, inline: platform.name }
+      : appLabel(appId);
   const accent = platform ? platform.accent : '#7c8cff';
   const long = text.trim().length >= settings.minChars;
   // Same function the extension's block screen calls, so the two shells quote
@@ -70,12 +76,16 @@ export function BlockScreen({ snapshot, onSubmit, onOpenComposer, onOverride, ap
   return (
     <View style={styles.screen}>
       <Text style={[styles.eyebrow, { color: accent }]}>{heading.toUpperCase()} IS LOCKED</Text>
-      <Text style={styles.title}>Post before you scroll.</Text>
+      <Text style={styles.title}>
+        {device ? 'Write before you unlock.' : 'Post before you scroll.'}
+      </Text>
       <Text style={styles.lede}>
-        Write something worth publishing. Posting it opens {inline} for{' '}
+        {device
+          ? `Something written, sent for real, and ${inline} is yours for `
+          : `Write something worth publishing. Posting it opens ${inline} for `}
         {settings.unlockMinutes} minutes
         {earn.earning ? ', and longer the more you write' : ''} — when the timer runs out,
-        it closes and you write again.
+        it {device ? 'locks again' : 'closes'} and you write again.
       </Text>
 
       <TextInput

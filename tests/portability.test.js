@@ -10,6 +10,22 @@ import { blockedAppIds, composeIntent } from '../mobile/bridge/appIds.js';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
+ * Every .js under core/, subdirectories included.
+ *
+ * It used to read only the top level, which meant a file one directory down was
+ * never scanned for platform APIs at all — the ban was enforced exactly where
+ * nobody was likely to break it, and silent where they were.
+ */
+function coreFiles(dir = '') {
+  const here = join(ROOT, 'core', dir);
+  return readdirSync(here, { withFileTypes: true }).flatMap((entry) => {
+    const rel = dir ? `${dir}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) return coreFiles(rel);
+    return entry.name.endsWith('.js') ? [rel] : [];
+  });
+}
+
+/**
  * The mobile port is only cheap while core/ stays free of platform APIs. That
  * is a property worth enforcing mechanically rather than promising in a README:
  * the first `document.querySelector` that lands in core/ is the moment the
@@ -21,7 +37,7 @@ test('core has no browser, extension, or React Native dependencies', () => {
     /\blocalStorage\b/, /\bnavigator\./, /\brequire\s*\(/,
     /from\s+['"]react/, /\bsetTimeout\b/, /\bfetch\s*\(/,
   ];
-  const files = readdirSync(join(ROOT, 'core')).filter((f) => f.endsWith('.js'));
+  const files = coreFiles();
   assert.ok(files.length >= 9, 'expected the full core to be scanned');
 
   for (const file of files) {
@@ -36,10 +52,12 @@ test('core has no browser, extension, or React Native dependencies', () => {
 });
 
 test('core imports nothing outside core', () => {
-  for (const file of readdirSync(join(ROOT, 'core')).filter((f) => f.endsWith('.js'))) {
+  for (const file of coreFiles()) {
     const source = readFileSync(join(ROOT, 'core', file), 'utf8');
     for (const match of source.matchAll(/from\s+['"]([^'"]+)['"]/g)) {
-      assert.match(match[1], /^\.\/[\w.-]+\.js$/, `core/${file} imports ${match[1]}`);
+      // A relative path, flat or one directory down. Anything reaching upward
+      // or into node_modules is what this is here to catch.
+      assert.match(match[1], /^\.\/(?:[\w.-]+\/)?[\w.-]+\.js$/, `core/${file} imports ${match[1]}`);
     }
   }
 });

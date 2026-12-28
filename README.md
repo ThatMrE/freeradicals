@@ -128,7 +128,7 @@ unlocked.
 | --- | --- | --- |
 | How it covers | Overlay, re-covering in about a second | Screen Time shield over every app and web category |
 | Reaches the home screen | Yes | Yes, except Screen Time's *Always Allowed* |
-| What buys the window | Having written — or, with a Beeper chat set up, a message that provably left | Having written |
+| What buys the window | Having written — or, with a Buffer channel connected, a post Buffer accepted | The same |
 | Gates the unlock itself | No | No |
 
 **Both platforms hand the post off.** Writing it puts the text on the clipboard
@@ -138,18 +138,29 @@ prefilled `text` parameter when it opens in their app rather than the browser,
 and YouTube's composer takes no parameter at all. The clipboard is what actually
 survives the hand-off, so it is written first and unconditionally.
 
-**Android can also post through Beeper**, where a chat is set up. Beeper's
-Android ContentProvider is the only documented on-device send path, and it is
-the stronger version of this: Beeper first, window second, and a refused send
-opens nothing. It is no longer required, because requiring it meant someone
-without Beeper could not open their own phone at all. Beeper labels that API
-experimental, so every call fails toward "could not confirm" rather than toward
-"you posted".
+**Either platform can also publish through Buffer**, where an account is
+connected. That is the stronger version of this: Buffer first, window second,
+and a refused post opens nothing. It stays optional, because requiring it would
+mean someone who has not connected an account could not open their own phone at
+all.
 
-**iOS cannot post through Beeper at all.** Beeper's only documented
-programmatic send paths are its Desktop API, bound to `127.0.0.1`, and that
-Android provider. So the iOS window is bought with having written, which is
-weaker, and the UI says so rather than implying parity.
+This replaced a Beeper integration, and the reason is worth recording. Beeper
+bridges chat, and posting into a chat was always a stand-in for publishing.
+More to the point, its only documented on-device send path was an Android
+ContentProvider, so iOS could not use it: the two platforms made different
+promises and the UI had to say so. Buffer is plain HTTPS, so both platforms now
+post the same way.
+
+Buffer also fits the one hard rule in `core/connect/`. Its docs say public
+clients "authenticate with the `code_verifier` alone and must **not** send a
+`client_secret`", with auth-code + PKCE "required for all Buffer OAuth
+clients" — which is exactly what this repo already does, and why no backend and
+no shipped secret are involved.
+
+Posts go to Buffer's queue (`addToQueue`). Buffer's prose mentions sharing
+"now" but publishes no enum value for it, and a guessed enum is a runtime
+failure on someone else's account, so that is not guessed. A queued post is
+still a real commitment: it was accepted and it will go out.
 
 The iOS shield is broad rather than total: apps in *Always Allowed* escape a
 category shield. That gap is also the escape hatch — Free Radicals belongs

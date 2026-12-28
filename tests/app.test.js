@@ -96,11 +96,10 @@ const ANDROID_ONLY = [
   'getPermissions', 'openUsageAccessSettings', 'openOverlaySettings',
   'startWatching', 'stopWatching',
   'dismissBlockScreen',
-  // The phone-level gate and Beeper. iOS has no equivalent: nothing there lets
-  // one app send through another's account, and Screen Time cannot gate the
-  // unlock, so these are Android-only by the platform rather than by choice.
-  'getBeeperStatus', 'requestBeeperPermissions', 'listBeeperChats', 'postToBeeper',
 ];
+// Posting is no longer on this list. It used to be Android-only because the
+// bridge it went through existed on one platform; Buffer is plain HTTPS, so
+// both platforms post the same way and nothing here has to be guarded for it.
 // setDeviceGate is deliberately NOT in either list: both platforms export it.
 // iOS raises a Screen Time shield instead of an overlay, and buys the window
 // with having written rather than with a confirmed send, but the gate itself
@@ -494,66 +493,29 @@ test('every theme colour the app refers to exists', () => {
  * first and posted second, a refused send would still unlock the phone — which
  * is not a degraded version of the feature, it is the absence of it.
  */
-test('a refused Beeper send cannot open the phone', () => {
+test('a refused Buffer post cannot open the phone', () => {
   const src = read('mobile/app/src/BlockOnly.jsx');
 
-  // App mode legitimately returns gate.submitPost before any Beeper call, so
+  // App mode legitimately returns gate.submitPost before any Buffer call, so
   // that one line is dropped first. What remains must contain no opening of the
-  // window before the send. Comparing only the *last* occurrence was not enough:
-  // it passed even with an extra unlock inserted ahead of the send, which is
+  // window before the post. Comparing only the *last* occurrence was not enough:
+  // it passed even with an extra unlock inserted ahead of the post, which is
   // precisely the bug this test exists to catch.
   const deviceOnly = src.replace(/^.*if \(!device\) return gate\.submitPost.*$/m, '');
 
-  const sendAt = deviceOnly.indexOf('beeper.post(');
-  assert.ok(sendAt > 0, 'device mode must post through Beeper');
+  const postAt = deviceOnly.indexOf('buffer.post(');
+  assert.ok(postAt > 0, 'device mode must post through Buffer');
 
   const opens = [...deviceOnly.matchAll(/gate\.submitPost\(/g)].map((m) => m.index);
-  assert.ok(opens.length > 0, 'a successful send still has to open the window');
+  assert.ok(opens.length > 0, 'a successful post still has to open the window');
   for (const at of opens) {
-    assert.ok(at > sendAt,
-      'the window must be bought after the send, never before: an unlock ahead of the '
-      + 'send means a refused message still opens the phone');
+    assert.ok(at > postAt,
+      'the window must be bought after the post, never before: an unlock ahead of the '
+      + 'post means a refused post still opens the phone');
   }
 
-  assert.match(src, /if \(!result\.sent\) return \{ ok: false/,
-    'a send that was not accepted has to stop the unlock, not just log');
-});
-
-test('Beeper send treats a null insert as failure, never as sent', () => {
-  const src = read('mobile/app/android/app/src/main/java/com/freeradicals/BeeperBridge.kt');
-
-  // Beeper documents insert as returning null on failure, with no error body
-  // and no reason code. Null is the entire failure signal, so misreading it is
-  // the difference between a gate and a formality.
-  assert.match(src, /if \(result == null\)[\s\S]{0,120}Result\.Refused/,
-    'a null insert is a refusal');
-  assert.match(src, /Result\.Sent\(id\)/, 'only a returned id counts as sent');
-
-  // confirm() must not claim an id match that Beeper never documented.
-  assert.match(src, /fun confirm\([\s\S]*?\): Boolean\?/,
-    'confirmation has to be able to answer "could not tell"');
-  assert.ok(!/originalId\s*==\s*messageId/.test(src),
-    'Beeper does not document insert.messageId as equal to messages.originalId; '
-    + 'matching them would fail whenever that guess is wrong');
-});
-
-test('the manifest can actually see Beeper', () => {
-  const manifest = read('mobile/app/android/app/src/main/AndroidManifest.xml');
-
-  // From Android 11 a <queries> entry is what makes getPackageInfo work at all.
-  // Without it the gate reports "Beeper is not installed" on a phone showing
-  // the Beeper icon, and the provider fails for a reason resembling nothing.
-  assert.match(manifest, /<queries>/, 'package visibility is required to see Beeper on Android 11+');
-  assert.match(manifest, /<package android:name="com\.beeper\.android" \/>/);
-  assert.match(manifest, /com\.beeper\.android\.permission\.READ_PERMISSION/);
-  assert.match(manifest, /com\.beeper\.android\.permission\.SEND_PERMISSION/);
-
-  // Still not enumerating what else is on the phone.
-  // The manifest discusses QUERY_ALL_PACKAGES in prose to say it is deliberately
-  // not requested, so this has to look for an actual declaration rather than any
-  // mention of the name.
-  assert.ok(!/<uses-permission[^>]*QUERY_ALL_PACKAGES/.test(manifest),
-    'asking to see one named package is not a licence to list them all');
+  assert.match(src, /if \(!result\.ok\) return \{ ok: false/,
+    'a post that was not accepted has to stop the unlock, not just log');
 });
 
 test('the unlock receiver is registered in code, not declared in the manifest', () => {

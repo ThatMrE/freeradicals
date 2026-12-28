@@ -35,12 +35,14 @@ class GateBridge: NSObject {
 
     /// Turn the phone-wide gate on or off.
     ///
-    /// Mirrors Android's method of the same name, with one difference the UI has
-    /// to say out loud: there is no roomId, because nothing on iOS can send
-    /// through Beeper. Android's gate is bought with a message that provably
-    /// left; this one is bought with having written.
-    @objc(setDeviceGate:roomId:)
-    func setDeviceGate(_ enabled: Bool, roomId: NSString?) {
+    /// Mirrors Android's method of the same name exactly. It used to differ —
+    /// Android could buy the gate with a message that provably left, through a
+    /// bridge that has no iOS equivalent, while this platform could only ask
+    /// that something was written. Posting now goes through Buffer, which is
+    /// plain HTTPS and works the same here, so the two platforms make the same
+    /// promise and this signature no longer carries a room id.
+    @objc(setDeviceGate:)
+    func setDeviceGate(_ enabled: Bool) {
         let current = GateState.load()
         let next = GateState(status: current.status,
                              unlockedUntil: current.unlockedUntil,
@@ -87,9 +89,7 @@ class GateBridge: NSObject {
     @objc(getDeviceGate:rejecter:)
     func getDeviceGate(_ resolve: @escaping RCTPromiseResolveBlock,
                        rejecter reject: @escaping RCTPromiseRejectBlock) {
-        // roomId is always null: nothing on iOS can send through Beeper. It is
-        // returned anyway so one JS shape serves both platforms.
-        resolve(["enabled": GateState.load().deviceGate, "roomId": NSNull()])
+        resolve(["enabled": GateState.load().deviceGate])
     }
 
     /// Raise or lower the shield, and schedule the re-raise.

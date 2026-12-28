@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View,
+  Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View,
 } from 'react-native';
 
 import { PLATFORMS, isPlatformEnabled } from '../../../../core/index.js';
 import {
-  android, beeper, deviceGate as phoneGate, enforcementRequirements, hasNativeModule, ios,
+  android, deviceGate as phoneGate, enforcementRequirements, hasNativeModule, ios,
 } from '../native.js';
+import * as buffer from '../buffer.js';
 import { theme } from '../theme.js';
 
 /**
@@ -19,30 +20,57 @@ import { theme } from '../theme.js';
 export default function SettingsScreen({ gate, onBack }) {
   const { settings } = gate.snapshot;
   const [permissions, setPermissions] = useState({ usageAccess: false, overlay: false, screenTime: false });
-  const [bp, setBp] = useState({ installed: false, canRead: false, canSend: false, hasChats: false });
-  const [chats, setChats] = useState([]);
-  const [room, setRoom] = useState(null);
+  const [buf, setBuf] = useState({ connected: false, channelId: null, channelName: null });
+  const [channels, setChannels] = useState([]);
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState(null);
   const [deviceGate, setDeviceGate] = useState(false);
+
+  // Whether connecting is possible at all: a registered client, somewhere safe
+  // to keep the token, and real randomness. Checked before the button is shown,
+  // because offering one that cannot finish is worse than saying why.
+  const ready = buffer.readiness();
 
   const refresh = useCallback(async () => {
     if (Platform.OS === 'android') setPermissions(await android.permissions());
     else setPermissions({ screenTime: await ios.isAuthorized() });
 
-    // The gate answers on both platforms; Beeper only on Android.
     const current = await phoneGate.state();
     setDeviceGate(Boolean(current.enabled));
-    setRoom(current.roomId || null);
 
-    if (Platform.OS !== 'android') return;
-    const status = await beeper.status();
-    setBp(status);
-    // Only ask for chats once Beeper will actually answer. Querying without the
-    // read permission returns an empty list that looks exactly like "you have
-    // no chats", which is the wrong thing to tell someone.
-    setChats(status.canRead ? await beeper.chats() : []);
+    // Buffer answers on both platforms: it is plain HTTPS, not an app bridge.
+    const status = await buffer.status();
+    setBuf(status);
+    // Only ask for channels once there is a token to ask with. Listing without
+    // one returns an empty array that looks exactly like "you have no
+    // channels", which is the wrong thing to tell someone.
+    setChannels(status.connected ? await buffer.channels().catch(() => []) : []);
   }, []);
 
   useEffect(() => { refresh(); }, [refresh]);
+
+  // The OAuth callback comes back as a deep link, bounced off the site because
+  // Buffer requires an HTTPS redirect. It can arrive while this screen is open
+  // (the usual case) or while the app was backgrounded mid-flow, so both the
+  // live event and the launch URL are handled.
+  useEffect(() => {
+    const handle = async (url) => {
+      if (!url || !url.includes('oauth/buffer')) return;
+      setBusy('finishing');
+      try {
+        await buffer.finish(url);
+        await refresh();
+      } catch (err) {
+        setBusy(null);
+        setError(err.message);
+        return;
+      }
+      setBusy(null);
+    };
+    const sub = Linking.addEventListener('url', ({ url }) => handle(url));
+    Linking.getInitialURL().then(handle);
+    return () => sub.remove();
+  }, [refresh]);
 
   const grant = (key) => {
     if (key === 'usageAccess') android.openUsageAccessSettings();
@@ -111,9 +139,9 @@ export default function SettingsScreen({ gate, onBack }) {
       <Text style={styles.section}>GATE THE WHOLE PHONE</Text>
       <Text style={styles.note}>
         {Platform.OS === 'android'
-          ? 'Write something that posts through Beeper before the phone is yours. '
-            + 'This cannot sit in front of your PIN — nothing can — but it lands the '
-            + 'moment you unlock, and covers the home screen until a message goes.'
+          ? 'Write something before the phone is yours. This cannot sit in front of '
+            + 'your PIN — nothing can — but it lands the moment you unlock, and '
+            + 'covers the home screen until a post goes.'
           : 'Write something before the phone is yours. iOS cannot put anything in '
             + 'front of your passcode, and no app may draw over another, so this '
             + 'raises a Screen Time shield over every app and site instead.'}
@@ -131,68 +159,86 @@ export default function SettingsScreen({ gate, onBack }) {
             gate can shield the only app that lifts it — a shield's button cannot open
             an app, so there would be no route back to the composer.
           </Text>
-          <Text style={styles.note}>
-            And the window here is bought with having written, not with a message that
-            provably left: nothing on iOS can send through Beeper for you.
-          </Text>
         </>
       ) : null}
 
-      {Platform.OS === 'android' ? (
+      <Text style={styles.note}>
+        Posting goes through Buffer, which publishes to your own accounts. It
+        works the same on both platforms, so what the gate promises here does
+        not depend on which phone you are holding.
+      </Text>
+
+      {!ready.ready ? (
+        <Text style={styles.note}>{ready.why}</Text>
+      ) : !buf.connected ? (
+        <Pressable
+          style={styles.grant}
+          onPress={() => {
+            setError(null);
+            setBusy('connecting');
+            buffer.connect().catch((err) => { setError(err.message); setBusy(null); });
+          }}
+        >
+          <Text style={styles.grantText}>
+            {busy === 'connecting' ? 'Opening Buffer…' : 'Connect a Buffer account'}
+          </Text>
+        </Pressable>
+      ) : (
         <>
-          {!bp.installed ? (
-            <Text style={styles.note}>
-              Beeper is not installed, so there is nothing to post through yet.
-            </Text>
-          ) : null}
+          <Text style={styles.note}>
+            {busy === 'finishing' ? 'Finishing the connection…' : 'Buffer is connected.'}
+            {buf.channelName ? ` Posts go to ${buf.channelName}.` : ''}
+          </Text>
 
-          {bp.installed && !(bp.canRead && bp.canSend) ? (
-            <Pressable
-              style={styles.grant}
-              onPress={() => beeper.requestPermissions().then(refresh)}
-            >
-              <Text style={styles.grantText}>Let Free Radicals post through Beeper</Text>
-            </Pressable>
-          ) : null}
-
-          {bp.installed && bp.canRead && !bp.hasChats ? (
-            <Text style={styles.note}>
-              Beeper is installed and permitted but showing no chats, which
-              usually means it is not logged in yet. Open Beeper and sign in.
-            </Text>
-          ) : null}
-
-          {chats.length ? (
+          {channels.length ? (
             <>
               <Text style={styles.note}>
-                Post into — and everything you write to open your phone goes here:
+                Post to — and everything you write to open your phone goes here:
               </Text>
-              {chats.slice(0, 12).map((c) => (
+              {channels.slice(0, 12).map((c) => (
                 <Pressable
-                  key={c.roomId}
-                  style={[styles.chat, c.roomId === room ? styles.chatOn : null]}
-                  onPress={() => { setRoom(c.roomId); phoneGate.set(deviceGate, c.roomId); }}
+                  key={c.id}
+                  style={[styles.chat, c.id === buf.channelId ? styles.chatOn : null]}
+                  onPress={() => buffer.chooseChannel(c).then(refresh)}
                 >
-                  <Text style={styles.chatText}>{c.title}</Text>
-                  <Text style={styles.chatMeta}>{c.protocol}</Text>
+                  <Text style={styles.chatText}>{c.displayName || c.name}</Text>
+                  <Text style={styles.chatMeta}>
+                    {c.service}
+                    {c.isQueuePaused ? ' · queue paused' : ''}
+                    {/* Buffer marks a notification post "sent" once it has
+                        nudged you, and you still publish it by hand. For a gate
+                        that is a weaker promise, so it says so. */}
+                    {buffer.remindsOnly(c) ? ' · reminder only' : ''}
+                  </Text>
                 </Pressable>
               ))}
             </>
-          ) : null}
+          ) : (
+            <Text style={styles.note}>
+              No channels yet. Connect a social account inside Buffer, then come back.
+            </Text>
+          )}
+
+          <Pressable style={styles.grant} onPress={() => buffer.disconnect().then(refresh)}>
+            <Text style={styles.grantText}>Disconnect Buffer</Text>
+          </Pressable>
         </>
-      ) : null}
+      )}
+
+      {error ? <Text style={styles.note}>{error}</Text> : null}
 
       <Toggle
         label="Gate the phone, not just the feeds"
-        detail={deviceGateDetail({ android: Platform.OS === 'android', room, settings })}
+        detail={deviceGateDetail({ channelName: buf.channelName, settings })}
         value={deviceGate}
         onChange={(on) => {
-          // Android needs somewhere to post; a gate with nowhere to send would
-          // never open. iOS has no such requirement, so it must not inherit the
-          // Android guard — that would make the toggle permanently dead there.
-          if (on && Platform.OS === 'android' && !room) return;
+          // No posting target is required to turn this on. It used to be, on
+          // Android, and that made the toggle dead for anyone who had not set
+          // up a chat — someone could not gate their own phone at all. A
+          // connected Buffer channel strengthens what the window costs; it is
+          // not the price of having the gate.
           setDeviceGate(on);
-          phoneGate.set(on, room);
+          phoneGate.set(on);
         }}
       />
 
@@ -218,14 +264,14 @@ export default function SettingsScreen({ gate, onBack }) {
  * covered, and what the window costs — and a nested ternary in the JSX was
  * unreadable at three branches.
  */
-function deviceGateDetail({ android: isAndroid, room, settings }) {
-  if (!isAndroid) {
-    return `Unlocking asks for something written; ${settings.minChars} characters opens `
-      + 'every shielded app.';
-  }
-  return room
-    ? 'Unlocking asks for something written, and sends it through Beeper.'
-    : 'Pick a chat above first — a gate with nowhere to post would never open.';
+function deviceGateDetail({ channelName, settings }) {
+  const written = `Unlocking asks for something written; ${settings.minChars} characters `
+    + 'opens the phone.';
+  // A connected channel changes what the window actually costs, from having
+  // typed to having published, so it is worth saying which one is in force.
+  return channelName
+    ? `Unlocking asks for something written, and publishes it to ${channelName}.`
+    : written;
 }
 
 function Toggle({ label, detail, value, onChange }) {

@@ -45,7 +45,7 @@ import {
 } from '../../../core/connect/index.js';
 import { crypto, seed, available as cryptoAvailable } from '../../bridge/crypto.js';
 import { secure, available as vaultAvailable } from '../../bridge/secureStorage.js';
-import { storage } from '../../bridge/storage.js';
+import { createAsyncStorageAdapter } from '../../bridge/storage.js';
 
 const PROVIDER = 'buffer';
 const TOKEN_URL = 'https://auth.buffer.com/token';
@@ -62,8 +62,13 @@ export const APP_CALLBACK = 'freeradicals://oauth/buffer';
 
 const sessions = createSessions({ secure, fetch: (...a) => fetch(...a) });
 
+// The pending-attempt record (state -> verifier) rides in ordinary storage,
+// not the keychain. It is short-lived and useless on its own: a verifier
+// without the matching code from Buffer's redirect cannot buy a token, and
+// `sweep` drops stale attempts. The token it produces is what goes in the
+// keychain.
 const connector = () => createConnector({
-  storage,
+  storage: createAsyncStorageAdapter(),
   crypto,
   fetch: (...a) => fetch(...a),
 });
@@ -141,8 +146,16 @@ async function token() {
 /** Whether an account is connected, without revealing anything about it. */
 export async function status() {
   const session = await sessions.load(PROVIDER);
-  if (!session) return { connected: false, organizationId: null };
-  return { connected: true, organizationId: session.organizationId };
+  if (!session) {
+    return { connected: false, organizationId: null, channelId: null, channelName: null };
+  }
+  return {
+    connected: true,
+    organizationId: session.organizationId,
+    channelId: session.channelId ?? null,
+    channelName: session.channelName ?? null,
+    channelAutomatic: session.channelAutomatic ?? null,
+  };
 }
 
 /** The connected channels, for the picker. */
@@ -178,7 +191,37 @@ export async function post(text, channel) {
   );
 }
 
-/** Forget the account. */
+/**
+ * Whether a channel only reminds its owner rather than publishing.
+ *
+ * Buffer marks a notification post "sent" once it has sent a reminder, and a
+ * person still has to publish it by hand. For a gate that is a weaker promise
+ * than "sent" sounds, so the UI says so rather than implying the post went out.
+ */
+export function remindsOnly(channel) {
+  return schedulingFor(channel) === 'notification';
+}
+
+/**
+ * Remember which channel posts go to.
+ *
+ * Stored with the connection rather than in ordinary storage, so disconnecting
+ * takes the pointer with it instead of leaving one aimed at an account the app
+ * can no longer reach.
+ */
+export async function chooseChannel(channel) {
+  await sessions.patch(PROVIDER, {
+    channelId: channel?.id ?? null,
+    channelName: channel?.displayName || channel?.name || null,
+    channelService: channel?.service ?? null,
+    // Whether this channel publishes or only sends its owner a reminder. Kept
+    // so the block screen can be honest about what a post buys without a round
+    // trip to list channels again.
+    channelAutomatic: channel ? schedulingFor(channel) === 'automatic' : null,
+  });
+}
+
+/** Forget the account, the channel, and the token together. */
 export async function disconnect() {
   await sessions.forget(PROVIDER);
 }

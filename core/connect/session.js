@@ -186,5 +186,20 @@ export function createSessions({ secure, fetch: http, clock = () => Date.now() }
     }
   }
 
-  return { load, remember, forget, fresh, expired };
+  /**
+   * Merge non-credential fields into a stored connection.
+   *
+   * The chosen channel and the organization are not secrets, but they live
+   * beside the token rather than in ordinary storage so there is one record of
+   * a connection and one thing to delete when it is forgotten. A channel left
+   * behind in the plain store after a disconnect would be a stale pointer into
+   * an account the app can no longer reach.
+   */
+  async function patch(providerId, fields) {
+    const session = await load(providerId);
+    if (!session) return null;
+    return save(providerId, { ...session, ...fields });
+  }
+
+  return { load, remember, forget, fresh, expired, patch };
 }

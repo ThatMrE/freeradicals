@@ -244,12 +244,11 @@
 
     <p class="callout">
       <b>The two phones differ, and it's worth knowing how.</b>
-      <b>Android</b> watches which app is in front and covers it, and the window is bought
-      with a message that actually left — it posts through your own Beeper account, and
-      the phone only opens once Beeper has taken it. A refused send opens nothing.
-      <b>iOS</b> can't do either half: no app may draw over another, and nothing there can
-      send through Beeper. It raises a Screen Time shield over every app instead, and the
-      window is bought with having written. The shield is broad rather than total — apps
+      <b>Android</b> watches which app is in front and covers it.
+      <b>iOS</b> can't — no app may draw over another — so it raises a Screen Time shield
+      over every app instead. What a window costs is the same on both: writing something,
+      and, if you connect a Buffer account, a post Buffer actually accepted before the
+      phone opens. A refused post opens nothing. The shield is broad rather than total — apps
       in Screen Time's <i>Always Allowed</i> list escape it, which is also what keeps this
       app reachable while the gate is up.
     </p>
@@ -312,7 +311,7 @@
       <li><b>No account, no analytics, no telemetry.</b></li>
       <li><b>Your writing stays on your device</b>, and the settings page will export or delete it.</li>
       <li><b>It runs on ten named sites</b>, listed one by one in the manifest — no wildcard access.</li>
-      <li><b>Beeper posting is on-device and opt-in.</b> Messages go through Beeper's own app on your phone, to the one chat you pick. Nothing is relayed through us; there is no us to relay through.</li>
+      <li><b>Publishing through Buffer is opt-in</b>, and goes straight from your phone to Buffer, to the one channel you pick. The sign-in uses PKCE with no client secret, and the token is held in the Android keystore or the iOS keychain. Nothing is relayed through us; there is no us to relay through.</li>
     </ul>
     <p class="more"><a href="/privacy.html">The full privacy policy →</a></p>
   </section>

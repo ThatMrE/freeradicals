@@ -42,6 +42,8 @@
  * @property {string} why           what `access` means here, in one sentence
  * @property {boolean} [perInstance] the user supplies the host (Mastodon)
  * @property {boolean} [needsBackend] requires a confidential client
+ * @property {boolean} [publisher]  posts on behalf of many networks at once,
+ *   so its `id` names a service rather than a platform in core/platforms.js
  * @property {boolean} [dpop]       tokens are sender-constrained (Bluesky)
  * @property {string[]} scopes
  * @property {(cfg: object) => {authorize: string, token: string}} [endpoints]
@@ -91,6 +93,31 @@ export const PROVIDERS = [
       if (!post) return null;
       return { id: post.id, at: Date.parse(post.created_at), text: post.content || '' };
     },
+  },
+
+  {
+    id: 'buffer',
+    label: 'Buffer',
+    access: 'open',
+    why: 'Public client with PKCE and no secret, which is exactly what a shipped app can do.',
+    publisher: true,
+    // posts:write to publish, account:read to find the organization the
+    // channels hang off, offline_access because the access token is good for
+    // about an hour and re-consenting hourly is not a product.
+    scopes: ['posts:write', 'account:read', 'offline_access'],
+    endpoints: () => ({
+      authorize: 'https://auth.buffer.com/auth',
+      token: 'https://auth.buffer.com/token',
+    }),
+    // Buffer's docs: "Public clients authenticate with the `code_verifier`
+    // alone and must not send a `client_secret`", and auth-code + PKCE "is
+    // required for all Buffer OAuth clients". So this is one of the few
+    // providers here that is a first-class fit rather than a compromise — and
+    // because it is plain HTTPS, it is the only posting path that works
+    // identically on Android, iOS and the browser.
+    //
+    // Not `needsBackend`, and it must never become one: a confidential client
+    // would mean shipping a secret.
   },
 
   {

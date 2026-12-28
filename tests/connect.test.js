@@ -266,10 +266,16 @@ test('every provider declares what it actually permits', () => {
 });
 
 test('only providers that really work are offered as connectable', () => {
-  assert.deepEqual(connectable().map((p) => p.id).sort(), ['bluesky', 'mastodon', 'reddit']);
+  assert.deepEqual(connectable().map((p) => p.id).sort(),
+    ['bluesky', 'buffer', 'mastodon', 'reddit']);
   for (const p of connectable()) {
-    assert.ok(p.latestPost, `${p.id} is offered but cannot verify a post`);
     assert.ok(!p.needsBackend, `${p.id} is offered but needs a secret`);
+    // A provider earns its place by doing one of two jobs. A network account
+    // proves a post appeared (latestPost); a publisher puts one out
+    // (publisher). Offering one that can do neither is offering a button that
+    // connects an account and then has nothing to do with it.
+    assert.ok(p.latestPost || p.publisher,
+      `${p.id} is offered but can neither verify a post nor publish one`);
   }
 });
 
@@ -294,8 +300,15 @@ test('every provider id matches a platform the gate actually blocks', async () =
   const { PLATFORMS } = await import('../core/index.js');
   const known = new Set(PLATFORMS.map((p) => p.id));
   for (const p of PROVIDERS) {
+    // A publisher is the one exception, and it has to say so. Buffer is not a
+    // network the gate blocks — it is a service that posts to several of them
+    // — so requiring a matching platform id would mean inventing a fake
+    // platform. The exemption is narrow on purpose: without the flag, a typo
+    // in an id still fails here, which is what this test is for.
+    if (p.publisher) continue;
     assert.ok(known.has(p.id), `${p.id} has no matching platform in core/platforms.js`);
   }
+  assert.ok(PROVIDERS.some((p) => p.publisher), 'the publisher exemption should cover something');
   assert.ok(providerFor('mastodon'), 'lookup by id should work');
   assert.equal(providerFor('nope'), undefined);
 });

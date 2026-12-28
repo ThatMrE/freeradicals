@@ -99,17 +99,60 @@ Neither shell has a working callback target yet:
 - **The app** needs a custom scheme or an App Link / Universal Link, registered
   in the Android manifest and the iOS `Info.plist`.
 
+## Buffer, and what shipping it required
+
+Buffer is the first provider here with a Connect button, because it is the
+first that a shipped app can authenticate against honestly. Its docs: public
+clients "authenticate with the `code_verifier` alone and must **not** send a
+`client_secret`", and auth-code + PKCE "is required for all Buffer OAuth
+clients". No backend, no shipped secret.
+
+It is also a different kind of entry. Every other provider is one social
+account whose `id` matches a platform in `core/platforms.js`; Buffer is a
+publisher that posts to many, so it carries a `publisher` flag and is exempt
+from that rule. The exemption is narrow: without the flag, a typo in an id
+still fails the test that catches invented ids.
+
+The redirect is the awkward part. Buffer requires HTTPS — "HTTPS is required,
+including on localhost" — and documents no custom scheme or loopback, so the
+registered redirect is `free-radicals.netlify.app/oauth/buffer`, a page that
+bounces into the app. PKCE is what makes that safe: a code crossing a browser
+tab is useless without the verifier, which never leaves the device. App Links
+and Universal Links would remove the hop and are the upgrade, not a
+prerequisite — unverified App Links fall back to the browser, which is this
+same path.
+
+Two things this list called "not built" had to be built first.
+
+**Token refresh** now acts on `expiresAt`, and it has to be careful. Buffer's
+refresh tokens are single-use and rotate, and reusing a spent one revokes every
+token for the grant — so concurrent callers share one in-flight refresh, the
+replacement is persisted before anyone uses the access token, and a response
+carrying no new refresh token keeps none rather than falling back to the old
+one. An `invalid_grant` clears the connection; a 503 does not. See
+`core/connect/session.js`.
+
+**Storing tokens safely** is done on the phone: Android's
+EncryptedSharedPreferences with a keystore master key, and the iOS keychain at
+`AfterFirstUnlockThisDeviceOnly` — readable by the monitor extension while
+locked, never carried to another device by an iCloud backup. Neither falls back
+to plain storage when the secure store will not open; a read fails and the user
+reconnects, because a silent downgrade would put a credential in cleartext
+exactly where something is already wrong.
+
 ## What is not built
 
-- The UI. No Connect button exists in either shell.
+- The UI in the **extension**. The app has a Connect button; the extension does
+  not.
+- **A keychain answer for the browser.** This is the open one. The phone has
+  real secure storage and the browser does not: `chrome.storage.local` is not a
+  keychain, and any code in the extension can read it, as can anyone with the
+  unlocked device. Until that has an answer, connecting an account is a
+  phone-only feature on purpose.
 - The DPoP signer Bluesky needs. `verifyPost` refuses rather than pretending.
 - Mastodon's self-registration call. `endpoints().register` names it; nothing
   calls it yet.
-- Token refresh. `expiresAt` is recorded; nothing acts on it.
-- **Storing tokens safely.** This is the big one. An access token for a social
-  account is a credential with real reach, and `chrome.storage.local` is not a
-  keychain — any code in the extension can read it, and so can anyone with the
-  unlocked device. Before shipping a Connect button, this needs Android's
-  EncryptedSharedPreferences, the iOS Keychain, and a clear-eyed answer for the
-  browser. Verifying a post is a small feature; holding someone's social
-  credentials to do it is not a small responsibility.
+- **A registered Buffer client id.** `core/connect/clients.js` ships empty, and
+  `hasClient` is false until someone registers a public app client with Buffer
+  and puts its id there. The UI says so rather than offering a button that
+  fails after the user has already consented.

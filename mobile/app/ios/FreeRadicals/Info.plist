@@ -55,5 +55,18 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<false/>
+	<!-- The OAuth callback. Buffer requires an HTTPS redirect, so the
+	     registered redirect is our own site, which bounces here. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.freeradicals.oauth</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>freeradicals</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

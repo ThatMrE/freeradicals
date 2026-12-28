@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connecting Buffer — Free Radicals</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="Finishing a Buffer connection for the Free Radicals app. This page hands the result back to the app and stores nothing.">
+<meta property="og:title" content="Connecting Buffer — Free Radicals">
+<meta property="og:image" content="https://free-radicals.netlify.app/img/01-blocked.jpg">
+<meta property="og:description" content="Finishing a Buffer connection. This page hands the result back to the app and stores nothing.">
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/style.css">
+<!--
+  The OAuth landing page.
+
+  Buffer requires an HTTPS redirect URI — "HTTPS is required, including on
+  localhost" — and documents no custom scheme or loopback, so a phone app
+  cannot be the redirect target directly. This page is the registered
+  redirect, and it hands the code to the app:
+
+      Buffer -> https://free-radicals.netlify.app/oauth/buffer?code=...
+             -> freeradicals://oauth/buffer?code=...
+             -> the app
+
+  This is safe because of PKCE. The code does pass through a browser tab, but
+  a code without the verifier cannot be exchanged, and the verifier is
+  generated on the device, kept on the device, and sent only to Buffer's token
+  endpoint. Interception on the way back through the OS is the exact case PKCE
+  exists for.
+
+  Nothing here is logged, stored or sent anywhere. The query string is read in
+  the page and handed straight to the app. There is no analytics on this page
+  and there must never be: the URL contains an authorization code, and a
+  third-party script on this page would be handed it.
+-->
+</head>
+<body class="oauth">
+<main>
+  <h1>Connecting Buffer…</h1>
+  <p id="status">Handing this back to the app.</p>
+  <p id="manual" hidden>
+    <a id="open" class="button" href="#">Open Free Radicals</a>
+  </p>
+  <noscript>
+    <p>
+      This step needs JavaScript to pass the result back to the app.
+      You can close this tab and try connecting again.
+    </p>
+  </noscript>
+</main>
+
+<script src="/oauth/buffer.js"></script>
+</body>
+</html>

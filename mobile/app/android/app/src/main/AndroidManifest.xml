@@ -73,6 +73,23 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
+
+        <!--
+          The OAuth callback. Buffer requires an HTTPS redirect URI and does
+          not document custom schemes, so the registered redirect points at
+          our own site, which bounces the browser here with the code.
+
+          launchMode is already singleTask above, so the callback arrives at
+          the running activity through onNewIntent rather than starting a
+          second copy on top of the one that began the flow — the pending
+          attempt, and the PKCE verifier with it, lives in that process.
+        -->
+        <intent-filter>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="freeradicals" android:host="oauth" />
+        </intent-filter>
       </activity>
 
       <!--

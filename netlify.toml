@@ -24,6 +24,14 @@
   to = "/#install"
   status = 302
 
+# The redirect URI registered with Buffer, which must match character for
+# character. Explicit rather than relying on pretty-URL inference, because a
+# 404 here is an OAuth flow that dies after the user has already consented.
+[[redirects]]
+  from = "/oauth/buffer"
+  to = "/oauth/buffer.html"
+  status = 200
+
 [[redirects]]
   from = "/source"
   to = "https://github.com/ThatMrE/freeradicals"
@@ -40,6 +48,25 @@
     Referrer-Policy = "strict-origin-when-cross-origin"
     Permissions-Policy = "camera=(), microphone=(), geolocation=()"
     Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+
+# The one page on this site that needs a script: the OAuth landing page has to
+# read a code out of its own query string and hand it to the app, which cannot
+# be done in static HTML.
+#
+# The exception is kept as narrow as it can be. script-src is 'self', so no
+# third-party script can run here, and connect-src stays 'none', so the page
+# is still provably unable to send that code anywhere — which is the property
+# the site-wide policy is really protecting. There is no analytics on this page
+# and there must never be: its URL contains an authorization code.
+[[headers]]
+  for = "/oauth/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    # A URL carrying an authorization code should not travel in a Referer.
+    Referrer-Policy = "no-referrer"
+    Cache-Control = "no-store"
 
 # Package names are stable across releases, so they must not be cached hard.
 [[headers]]

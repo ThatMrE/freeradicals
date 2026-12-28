@@ -88,9 +88,12 @@ test('blocked app lists follow the shared platform settings', () => {
 });
 
 test('mobile compose intents carry the text', () => {
-  const url = composeIntent(getPlatform('x'), 'hello there');
-  assert.equal(url, 'twitter://post?message=hello%20there');
-  assert.equal(composeIntent(getPlatform('facebook'), 'x'), null, 'no scheme means no fake link');
+  assert.equal(composeIntent(getPlatform('x'), 'hello there', 'ios'),
+    'twitter://post?message=hello%20there');
+  assert.equal(composeIntent(getPlatform('x'), 'hello there', 'android'),
+    'https://x.com/compose/post?text=hello%20there');
+  assert.equal(composeIntent(getPlatform('facebook'), 'x', 'android'), null,
+    'no published composer means no fake link');
 });
 
 test('the generated extension tables match the registry', () => {

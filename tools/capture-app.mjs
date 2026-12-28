@@ -47,12 +47,22 @@ const POST = 'Shipped the earned-window rule today. The clock is now priced by t
 
 const work = mkdtempSync(join(tmpdir(), 'fr-app-'));
 
+// The AsyncStorage 3.x surface mobile/bridge/storage.js actually calls:
+// getMany/setMany/removeMany, taking and returning plain objects.
+//
+// This stub implemented the 1.x names (multiGet/multiSet/multiRemove) long
+// after the adapter moved. The gate then threw on its first read, failed to
+// load and failed to save, and every post silently did nothing — so the run
+// captured the compose screen and labelled it "03-home", and the next step
+// timed out looking for a Settings link that a stuck screen never shows.
 writeFileSync(join(work, 'async-storage-stub.js'), `
 const store = new Map();
 export default {
-  async multiGet(keys) { return keys.map((k) => [k, store.has(k) ? store.get(k) : null]); },
-  async multiSet(pairs) { for (const [k, v] of pairs) store.set(k, v); },
-  async multiRemove(keys) { for (const k of keys) store.delete(k); },
+  async getMany(keys) {
+    return Object.fromEntries(keys.map((k) => [k, store.has(k) ? store.get(k) : null]));
+  },
+  async setMany(entries) { for (const [k, v] of Object.entries(entries)) store.set(k, v); },
+  async removeMany(keys) { for (const k of keys) store.delete(k); },
   async getItem(k) { return store.has(k) ? store.get(k) : null; },
   async setItem(k, v) { store.set(k, v); },
   async removeItem(k) { store.delete(k); },
@@ -67,9 +77,16 @@ import App from ${JSON.stringify(join(APP, 'App.jsx'))};
 import BlockOnly from ${JSON.stringify(join(APP, 'BlockOnly.jsx'))};
 
 const view = new URLSearchParams(location.search).get('view');
-createRoot(document.getElementById('root')).render(
-  view === 'overlay' ? <BlockOnly appId="com.instagram.android" /> : <App />,
-);
+
+// Three surfaces from the same component. 'device' is the phone-wide gate,
+// which differs from the app gate only in what it says it is holding shut —
+// the rules, the meter and the price are the same code.
+const render = {
+  overlay: <BlockOnly appId="com.instagram.android" />,
+  device: <BlockOnly mode="device" />,
+}[view] || <App />;
+
+createRoot(document.getElementById('root')).render(render);
 `);
 
 await build({
@@ -118,6 +135,16 @@ mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch({ channel: 'chromium' });
 const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: SCALE });
 
+// A thrown render or a failed step otherwise surfaces only as a locator
+// timeout thirty seconds later, pointing at whichever click came next rather
+// than at what actually broke.
+context.on('page', (page) => {
+  page.on('pageerror', (e) => console.error(`  ! page error: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error' || m.type() === 'warning') console.error(`  ! ${m.type()}: ${m.text()}`);
+  });
+});
+
 async function shot(page, name) {
   const file = join(OUT, STORE ? `${name}.png` : `app-${name}.jpg`);
   await page.screenshot(STORE ? { path: file } : { path: file, type: 'jpeg', quality: 72 });
@@ -136,6 +163,17 @@ try {
   await shot(overlay, '02-earning');
   await overlay.close();
 
+  /* The phone-wide gate: what lands the moment the phone is unlocked. */
+  const device = await context.newPage();
+  await device.goto(`${base}/?view=device`, { waitUntil: 'load' });
+  await device.waitForTimeout(800);
+  await shot(device, '05-device-gate');
+
+  await device.getByPlaceholder(/what/i).first().fill(POST);
+  await device.waitForTimeout(400);
+  await shot(device, '06-device-earning');
+  await device.close();
+
   /* The app itself: write, then home with the window running, then settings. */
   const app = await context.newPage();
   await app.goto(base, { waitUntil: 'load' });
@@ -149,7 +187,10 @@ try {
   await app.waitForTimeout(900);
   await shot(app, '03-home');
 
-  await app.getByText('Settings').first().click();
+  await app.getByText('Settings').first().click().catch(async (e) => {
+    console.error(`  ! could not reach Settings. The screen reads:\n${await app.locator('body').innerText()}`);
+    throw e;
+  });
   await app.waitForTimeout(600);
   await shot(app, '04-settings');
 } finally {

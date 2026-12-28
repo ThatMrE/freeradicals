@@ -23,21 +23,81 @@ class GateBridge: NSObject {
         let status = state["status"] as? String ?? "locked"
         let until = state["unlockedUntil"] as? Double ?? 0
 
-        let next = GateState(status: status, unlockedUntil: until)
+        // The phone-wide setting is the user's, not this update's: carry it
+        // forward rather than letting every state change reset it to false.
+        let next = GateState(status: status,
+                             unlockedUntil: until,
+                             deviceGate: GateState.load().deviceGate)
         next.save()
         apply(next)
     }
 
+    /// Turn the phone-wide gate on or off.
+    ///
+    /// Mirrors Android's method of the same name, with one difference the UI has
+    /// to say out loud: there is no roomId, because nothing on iOS can send
+    /// through Beeper. Android's gate is bought with a message that provably
+    /// left; this one is bought with having written.
+    @objc(setDeviceGate:roomId:)
+    func setDeviceGate(_ enabled: Bool, roomId: NSString?) {
+        let current = GateState.load()
+        let next = GateState(status: current.status,
+                             unlockedUntil: current.unlockedUntil,
+                             deviceGate: enabled)
+        next.save()
+        apply(next)
+    }
+
+    /// Put the post on the clipboard, then open somewhere to paste it.
+    ///
+    /// The same contract as Android, with one difference worth stating: there
+    /// is no share-sheet fallback here. A share sheet needs a view controller
+    /// to present from, and this can be called with the app in the background,
+    /// so a null url copies and opens nothing rather than crashing on a
+    /// presenter that is not there. Facebook and Instagram publish no composer
+    /// link, so on iOS those networks get the clipboard and nothing else.
+    @objc(copyAndCompose:url:resolver:rejecter:)
+    func copyAndCompose(_ text: NSString,
+                        url: NSString?,
+                        resolver resolve: @escaping RCTPromiseResolveBlock,
+                        rejecter reject: @escaping RCTPromiseRejectBlock) {
+        UIPasteboard.general.string = text as String
+
+        guard let raw = url as String?, let target = URL(string: raw) else {
+            resolve(["copied": true, "opened": false])
+            return
+        }
+
+        // UIApplication is main-thread only, and its open() answers through a
+        // completion handler — so the result says what actually happened
+        // rather than what was attempted.
+        DispatchQueue.main.async {
+            UIApplication.shared.open(target, options: [:]) { opened in
+                resolve(["copied": true, "opened": opened])
+            }
+        }
+    }
+
+    /// The phone-wide gate's own state.
+    ///
+    /// Without this the settings toggle would start at false every launch and
+    /// show the gate as off while it was on — inviting someone to "turn it on"
+    /// and actually turn it off.
+    @objc(getDeviceGate:rejecter:)
+    func getDeviceGate(_ resolve: @escaping RCTPromiseResolveBlock,
+                       rejecter reject: @escaping RCTPromiseRejectBlock) {
+        // roomId is always null: nothing on iOS can send through Beeper. It is
+        // returned anyway so one JS shape serves both platforms.
+        resolve(["enabled": GateState.load().deviceGate, "roomId": NSNull()])
+    }
+
     /// Raise or lower the shield, and schedule the re-raise.
     private func apply(_ state: GateState) {
-        guard let selection = SelectionStore.load() else { return }
-
         if state.isOpen {
-            store.shield.applications = nil
+            Shield.lower(store)
             scheduleRelock(at: state.unlockedUntil)
         } else {
-            store.shield.applications = selection.applicationTokens
-            store.shield.applicationCategories = .specific(selection.categoryTokens)
+            Shield.raise(store, deviceGate: state.deviceGate)
             center.stopMonitoring([Self.window])
         }
     }

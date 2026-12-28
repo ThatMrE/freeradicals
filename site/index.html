@@ -64,23 +64,58 @@
       <span class="arrow">·</span>
       <span>…up to</span><b>20:00</b>
     </div>
+  </section>
 
-    <div class="cta">
-      <a class="btn primary" href="#install">Install it</a>
-      <a class="btn ghost" href="https://github.com/ThatMrE/freeradicals">Read the source</a>
+  <section id="install">
+    <h2>Get it</h2>
+
+    <h3 class="strip-title">Browser</h3>
+    <div class="dl" id="downloads">
+      <a href="/downloads/freeradicals-chrome.zip">Chrome <small>.zip</small></a>
+      <a href="/downloads/freeradicals-edge.zip">Edge <small>.zip</small></a>
+      <a href="/downloads/freeradicals-firefox.zip">Firefox <small>.zip</small></a>
+      <a href="/downloads/checksums.txt">Checksums <small>SHA-256</small></a>
     </div>
-    <p class="note gap">
-      Free and open source. No account, no server, no analytics.
+    <ol class="steps">
+      <li>Download and unzip.</li>
+      <li>Open <code>chrome://extensions</code> and turn on <b>Developer mode</b>.</li>
+      <li>Click <b>Load unpacked</b> and pick the unzipped folder.</li>
+      <li>Open a feed. It'll be waiting for you.</li>
+    </ol>
+    <p class="note">
+      Not on the Chrome Web Store yet, so it installs unpacked — about a minute, and you
+      can read every line of what you're running. Firefox needs a separate build (no MV3
+      service worker). Packages are byte-reproducible from source, so the checksums are
+      worth checking.
     </p>
+
+    <h3 class="strip-title">Phone</h3>
+    <div class="dl">
+      <a href="https://github.com/ThatMrE/freeradicals/releases">Android <small>.apk, sideload</small></a>
+      <a href="https://github.com/ThatMrE/freeradicals/tree/master/mobile/app/ios">iOS <small>needs Xcode</small></a>
+    </div>
+    <p class="note">
+      <b>Android</b> is built by CI on every push and published as a pre-release you can
+      sideload — arm64 and armeabi, debug-signed, so it installs on your own phone and
+      Play would never accept it.
+      <b>iOS</b> is not installable from here: Screen Time needs Apple's Family Controls
+      entitlement, which is granted on request, and a Mac to build on. The source is
+      there and nothing in it has been compiled.
+    </p>
+
+    <p class="cta">
+      <a class="btn ghost" href="https://github.com/ThatMrE/freeradicals">Read the source</a>
+    </p>
+    <p class="note gap">Free and open source. No account, no server, no analytics.</p>
   </section>
 
   <section id="how">
     <h2>What it actually does</h2>
     <p class="sub">
-      Every frame below is the real extension, captured by a script that drives it in a
-      browser — <code>node tools/capture-demo.mjs</code> reproduces all of them. Nothing here
-      is a mockup, and the feed behind it is a labelled test fixture rather than someone's
-      real timeline.
+      Every frame below is the real thing, captured by a script that drives it —
+      <code>node tools/capture-demo.mjs</code> for the browser, <code>npm run capture:app</code>
+      for the phone. Nothing here is a mockup, and the feed behind it is a labelled test
+      fixture rather than someone's real timeline.
     </p>
 
     <div class="shots">
@@ -114,42 +149,16 @@
             <div class="bar"><i></i><i></i><i></i><span class="url">x.com/home</span></div>
             <img src="/img/05-warning.jpg" alt="The countdown pill showing 0:18 in red." loading="lazy" width="1280" height="860" />
           </div>
-          <figcaption><b>The last minute turns red.</b></figcaption>
+          <figcaption>The last minute turns red.</figcaption>
         </figure>
         <figure>
           <div class="browser">
             <div class="bar"><i></i><i></i><i></i><span class="url">x.com/home</span></div>
             <img src="/img/07-repeat-refused.jpg" alt="The block screen refusing a repeated post with the message: You already posted that. The gate needs something new." loading="lazy" width="1280" height="860" />
           </div>
-          <figcaption><b>And the same post can't buy a second window.</b></figcaption>
+          <figcaption>A repeat is turned away.</figcaption>
         </figure>
       </div>
-    </div>
-
-    <h3 class="strip-title">The same gate at phone width</h3>
-    <p class="sub">
-      A 390-pixel browser, which is the width the mobile app's block screen is built for too —
-      it shares this component rather than reimplementing it.
-    </p>
-    <div class="phones">
-      <figure>
-        <div class="phone"><div class="screen">
-          <img src="/img/phone-01-blocked.jpg" alt="The block screen on a phone-width display, compose box empty." loading="lazy" width="390" height="844" />
-        </div></div>
-        <figcaption>The feed is closed.</figcaption>
-      </figure>
-      <figure>
-        <div class="phone"><div class="screen">
-          <img src="/img/phone-03-earning-more.jpg" alt="The phone-width block screen with 160 characters written, buying 7:00." loading="lazy" width="390" height="844" />
-        </div></div>
-        <figcaption>160 characters buys 7:00.</figcaption>
-      </figure>
-      <figure>
-        <div class="phone"><div class="screen">
-          <img src="/img/phone-04-open.jpg" alt="A phone-width feed, visible, with the countdown pill reading 7:00." loading="lazy" width="390" height="844" />
-        </div></div>
-        <figcaption>Posted; the feed is back.</figcaption>
-      </figure>
     </div>
 
     <h3 class="strip-title">The two surfaces that aren't the block screen</h3>
@@ -174,10 +183,9 @@
   <section id="app">
     <h2>On your phone</h2>
     <p class="sub">
-      Android runs the same gate. A foreground-app watcher notices Instagram coming to the
-      front and puts the block screen over it — and that block screen is the same component
-      the extension renders, over the same rules in <code>core/</code>. One gate, two shells,
-      so the phone and the browser can never quote different prices for the same post.
+      The phone runs the same gate over the same rules in <code>core/</code>. One gate,
+      two shells, so the phone and the browser can never quote different prices for the
+      same post — the block screen below is literally the component the extension renders.
     </p>
 
     <div class="phones four">
@@ -207,13 +215,49 @@
       </figure>
     </div>
 
+    <h3 class="strip-title">Or gate the whole phone</h3>
+    <p class="sub">
+      Not just the feeds. Turn it on and the gate lands the moment you unlock, and stays
+      in front of the home screen until something is written.
+    </p>
+
+    <div class="phones">
+      <figure>
+        <div class="phone"><div class="screen">
+          <img src="/img/app-05-device-gate.jpg" alt="The phone gate: YOUR PHONE IS LOCKED, Write before you unlock, with an empty compose box." loading="lazy" width="390" height="844" />
+        </div></div>
+        <figcaption>Unlock, and this is what's there.</figcaption>
+      </figure>
+      <figure>
+        <div class="phone"><div class="screen">
+          <img src="/img/app-06-device-earning.jpg" alt="The phone gate with a long post written, the button reading Post and open for 7:00." loading="lazy" width="390" height="844" />
+        </div></div>
+        <figcaption>Same rule as everywhere else: write more, get longer.</figcaption>
+      </figure>
+    </div>
+
     <p class="callout">
-      <b>Those four are the app's own screens</b>, rendered from <code>mobile/app/src</code> at
-      phone size by <code>npm run capture:app</code> — not photographs of a device, which is
-      exactly why the settings screen is saying the native module is absent: in that render it
-      is. The APK is built by CI on every push to the default branch and published as a
-      <a href="https://github.com/ThatMrE/freeradicals/releases">pre-release you can sideload</a>.
-      iOS is Screen Time, and still needs the one step only Xcode can do.
+      <b>What it can't do, on either phone:</b> sit in front of your PIN. Nothing may
+      precede the passcode on Android or iOS, so this lands immediately after the unlock
+      rather than before it.
+    </p>
+
+    <p class="callout">
+      <b>The two phones differ, and it's worth knowing how.</b>
+      <b>Android</b> watches which app is in front and covers it, and the window is bought
+      with a message that actually left — it posts through your own Beeper account, and
+      the phone only opens once Beeper has taken it. A refused send opens nothing.
+      <b>iOS</b> can't do either half: no app may draw over another, and nothing there can
+      send through Beeper. It raises a Screen Time shield over every app instead, and the
+      window is bought with having written. The shield is broad rather than total — apps
+      in Screen Time's <i>Always Allowed</i> list escape it, which is also what keeps this
+      app reachable while the gate is up.
+    </p>
+
+    <p class="callout">
+      <b>Those are the app's own screens</b>, rendered from <code>mobile/app/src</code> at
+      phone size — not photographs of a device, which is exactly why the settings screen
+      says the native module is absent: in that render it is.
     </p>
   </section>
 
@@ -261,45 +305,14 @@
     </p>
   </section>
 
-  <section id="install">
-    <h2>Install it</h2>
-    <p class="sub">
-      Not on the Chrome Web Store yet, so it installs unpacked — which takes about a minute
-      and means you can read every line of what you're running.
-    </p>
-    <ol class="steps">
-      <li>Download the package for your browser and unzip it.</li>
-      <li>Open <code>chrome://extensions</code> and turn on <b>Developer mode</b>.</li>
-      <li>Click <b>Load unpacked</b> and pick the unzipped folder.</li>
-      <li>Open a feed. It'll be waiting for you.</li>
-    </ol>
-
-    <div class="dl" id="downloads">
-      <a href="/downloads/freeradicals-chrome.zip">Chrome <small>.zip</small></a>
-      <a href="/downloads/freeradicals-edge.zip">Edge <small>.zip</small></a>
-      <a href="/downloads/freeradicals-firefox.zip">Firefox <small>.zip</small></a>
-      <a href="/downloads/checksums.txt">Checksums <small>SHA-256</small></a>
-    </div>
-    <p class="note gap">
-      Firefox needs a different build (no MV3 service worker), which is why it's a separate
-      package. Packages are byte-reproducible from the source, so the checksums are worth
-      checking.
-    </p>
-
-    <p class="callout">
-      <b>On mobile:</b> an Android and iOS app is built but not released. Android puts the same
-      block screen over a feed app; iOS uses Screen Time, because no third-party app may draw
-      over another there. Progress is in the repository.
-    </p>
-  </section>
-
   <section>
     <h2>Privacy, briefly</h2>
     <ul class="plain">
       <li><b>No server.</b> There is nothing to send anything to.</li>
       <li><b>No account, no analytics, no telemetry.</b></li>
-      <li><b>Your writing stays in your browser</b>, and the settings page will export or delete it.</li>
+      <li><b>Your writing stays on your device</b>, and the settings page will export or delete it.</li>
       <li><b>It runs on ten named sites</b>, listed one by one in the manifest — no wildcard access.</li>
+      <li><b>Beeper posting is on-device and opt-in.</b> Messages go through Beeper's own app on your phone, to the one chat you pick. Nothing is relayed through us; there is no us to relay through.</li>
     </ul>
     <p class="more"><a href="/privacy.html">The full privacy policy →</a></p>
   </section>

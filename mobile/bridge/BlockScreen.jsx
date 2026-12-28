@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { earnProgress, formatCountdown, getPlatform, pickQuote } from '../../core/index.js';
+import {
+  PLATFORMS, earnProgress, formatCountdown, getPlatform, pickQuote,
+} from '../../core/index.js';
 import { platformForAppId } from './appIds.js';
 
 /**
@@ -14,18 +16,27 @@ import { platformForAppId } from './appIds.js';
  * blocked app comes to the foreground. On iOS it is the screen the Screen Time
  * shield's "unblock" button opens. See mobile/README.md.
  */
-export function BlockScreen({ snapshot, onSubmit, onOpenComposer, onOverride, appId }) {
+export function BlockScreen({ snapshot, onSubmit, onOpenComposer, onOverride, appId, mode }) {
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // Where this post is going. Only the phone gate asks: when a feed app is
+  // what is blocked, the answer is already that app.
+  const [target, setTarget] = useState(null);
 
   const { settings, stats, status } = snapshot;
   const platform = getPlatform(snapshot.session?.platformId) || null;
+  // The phone-level gate is not guarding a feed, so it must not borrow the
+  // feed's words. Saying "this feed is locked" when what is locked is the whole
+  // phone is the kind of copy that makes someone think the app is broken.
+  const device = mode === 'device';
   // `heading` opens a sentence, `inline` sits inside one. They differ only when
   // the app is one we do not recognise: "This feed" against "this feed".
-  const { heading, inline } = platform
-    ? { heading: platform.name, inline: platform.name }
-    : appLabel(appId);
+  const { heading, inline } = device
+    ? { heading: 'Your phone', inline: 'your phone' }
+    : platform
+      ? { heading: platform.name, inline: platform.name }
+      : appLabel(appId);
   const accent = platform ? platform.accent : '#7c8cff';
   const long = text.trim().length >= settings.minChars;
   // Same function the extension's block screen calls, so the two shells quote
@@ -37,7 +48,10 @@ export function BlockScreen({ snapshot, onSubmit, onOpenComposer, onOverride, ap
     setBusy(true);
     setError('');
     try {
-      const res = await onSubmit(text, platform ? platform.id : null);
+      // The phone gate has no feed behind it, so the target is whichever
+      // network was picked for this post.
+      const to = device ? target : platform ? platform.id : null;
+      const res = await onSubmit(text, to);
       if (res && res.ok === false) setError(res.message);
       else setText('');
     } finally {
@@ -65,17 +79,29 @@ export function BlockScreen({ snapshot, onSubmit, onOpenComposer, onOverride, ap
     );
   }
 
+  // Networks this phone can actually be handed off to. A network with no
+  // published composer link (Facebook, Instagram) would be a button that
+  // opens nothing, so it is not offered — "Somewhere else" covers them by
+  // handing the post to the share sheet instead.
+  const targets = device
+    ? PLATFORMS.filter((p) => p.web && typeof p.web.composerUrl === 'function')
+    : [];
+
   const quote = settings.showQuotes ? pickQuote(snapshot.now) : null;
 
   return (
     <View style={styles.screen}>
       <Text style={[styles.eyebrow, { color: accent }]}>{heading.toUpperCase()} IS LOCKED</Text>
-      <Text style={styles.title}>Post before you scroll.</Text>
+      <Text style={styles.title}>
+        {device ? 'Write before you unlock.' : 'Post before you scroll.'}
+      </Text>
       <Text style={styles.lede}>
-        Write something worth publishing. Posting it opens {inline} for{' '}
+        {device
+          ? `Something written, and ${inline} is yours for `
+          : `Write something worth publishing. Posting it opens ${inline} for `}
         {settings.unlockMinutes} minutes
         {earn.earning ? ', and longer the more you write' : ''} — when the timer runs out,
-        it closes and you write again.
+        it {device ? 'locks again' : 'closes'} and you write again.
       </Text>
 
       <TextInput
@@ -113,6 +139,33 @@ export function BlockScreen({ snapshot, onSubmit, onOpenComposer, onOverride, ap
         </View>
       ) : null}
 
+      {targets.length ? (
+        <>
+          <Text style={styles.targetLabel}>Post it to</Text>
+          <View style={styles.targets}>
+            {targets.map((p) => (
+              <Pressable
+                key={p.id}
+                style={[styles.target, target === p.id && { borderColor: p.accent }]}
+                onPress={() => setTarget(target === p.id ? null : p.id)}
+              >
+                <Text style={[styles.targetText, target === p.id && { color: p.accent }]}>
+                  {p.name}
+                </Text>
+              </Pressable>
+            ))}
+            <Pressable
+              style={[styles.target, target === null && styles.targetOn]}
+              onPress={() => setTarget(null)}
+            >
+              <Text style={[styles.targetText, target === null && styles.targetTextOn]}>
+                Somewhere else
+              </Text>
+            </Pressable>
+          </View>
+        </>
+      ) : null}
+
       <Pressable
         style={[styles.primary, { backgroundColor: accent }, !long && styles.disabled]}
         onPress={submit}
@@ -147,6 +200,15 @@ function appLabel(appId) {
 }
 
 const styles = StyleSheet.create({
+  targetLabel: { color: '#8b93a7', fontSize: 13, marginBottom: 8 },
+  targets: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 18 },
+  target: {
+    borderWidth: 1, borderColor: '#262c3d', borderRadius: 999,
+    paddingVertical: 7, paddingHorizontal: 13,
+  },
+  targetOn: { borderColor: '#7c8cff' },
+  targetText: { color: '#8b93a7', fontSize: 13 },
+  targetTextOn: { color: '#7c8cff' },
   screen: { flex: 1, backgroundColor: '#0b0d12', padding: 24, gap: 16, justifyContent: 'center' },
   eyebrow: { fontSize: 12, letterSpacing: 2, fontWeight: '600' },
   title: { color: '#f4f4f5', fontSize: 28, fontWeight: '700', letterSpacing: -0.5 },

@@ -119,18 +119,40 @@ test('the blocked list follows settings changes without a restart', async () => 
   assert.equal(pushed.at(-1).blockedApps.includes('com.zhiliaoapp.musically'), false);
 });
 
-test('compose intents are only claimed where a scheme really exists', () => {
-  assert.equal(composeIntent(PLATFORMS.find((p) => p.id === 'x'), 'hi there'),
-    'twitter://post?message=hi%20there');
-  for (const p of PLATFORMS) {
-    const intent = composeIntent(p, 'text');
-    if (intent === null) continue;
-    assert.match(intent, /^[a-z][a-z0-9+.-]*:\/\//i, `${p.id} intent is not a URL scheme`);
+test('compose intents are only claimed where a link really exists', () => {
+  const x = PLATFORMS.find((p) => p.id === 'x');
+
+  // Each platform gets the link it can actually follow. iOS prefers the custom
+  // scheme, which opens the app directly. Android prefers the https composer,
+  // which reaches the installed app through its app links and the browser
+  // otherwise — a custom scheme reaches neither, which is why this returned
+  // null on Android for every network and the hand-off could never fire.
+  assert.equal(composeIntent(x, 'hi there', 'ios'), 'twitter://post?message=hi%20there');
+  assert.equal(composeIntent(x, 'hi there', 'android'), 'https://x.com/compose/post?text=hi%20there');
+
+  for (const os of ['ios', 'android']) {
+    for (const p of PLATFORMS) {
+      const intent = composeIntent(p, 'text', os);
+      if (intent === null) continue;
+      assert.match(intent, /^[a-z][a-z0-9+.-]*:\/\//i, `${p.id} ${os} intent is not a URL`);
+      // Not asserted: that the link carries the text. Some cannot — YouTube's
+      // composer is studio.youtube.com with no parameter at all — and even the
+      // ones that can are free to drop it when the link opens in their app
+      // rather than the browser. That is the whole reason the hand-off writes
+      // the clipboard first and treats the link as the optional half.
+      if (/[?&](text|message)=/.test(intent)) {
+        assert.match(intent, /=[^&]+/, `${p.id} ${os} offers an empty parameter`);
+      }
+    }
   }
-  // Facebook and Instagram publish no supported compose scheme; inventing one
+
+  // Facebook and Instagram publish neither, on either platform; inventing one
   // would send the user to a dead link at the worst moment.
-  assert.equal(composeIntent(PLATFORMS.find((p) => p.id === 'facebook'), 'x'), null);
-  assert.equal(composeIntent(PLATFORMS.find((p) => p.id === 'instagram'), 'x'), null);
+  for (const os of ['ios', 'android']) {
+    assert.equal(composeIntent(PLATFORMS.find((p) => p.id === 'facebook'), 'x', os), null);
+    assert.equal(composeIntent(PLATFORMS.find((p) => p.id === 'instagram'), 'x', os), null);
+  }
+  assert.equal(composeIntent(null, 'x', 'android'), null, 'no platform means no link');
 });
 
 test('iOS and Android get different identifiers where the apps differ', () => {

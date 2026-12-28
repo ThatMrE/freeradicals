@@ -26,7 +26,22 @@ EXTENSIONS = {
   'ShieldAction'          => ['ShieldAction/ShieldActionExtension.swift',               false],
   'DeviceActivityMonitor' => ['DeviceActivityMonitor/GateMonitorExtension.swift',       true],
 }
-SHARED = ['FreeRadicals/GateState.swift', 'FreeRadicals/SelectionStore.swift']
+SHARED = ['FreeRadicals/GateState.swift', 'FreeRadicals/SelectionStore.swift',
+          'FreeRadicals/Shield.swift']
+
+# The app's own Swift, which the React Native template's project does not know
+# about: it generates a target compiling AppDelegate.swift and nothing else.
+#
+# Every file here existed in the repo, and none was in the app target's compile
+# sources — so GateBridge was never built, @objc(FreeRadicals) never registered,
+# and NativeModules.FreeRadicals would have been undefined on a device. The JS
+# degrades to a no-op in that case, which means the symptom is not a crash but
+# an app that quietly shields nothing. A file existing is not a file compiled.
+# GateBridge.m carries the RCT_EXTERN_MODULE macro. Leaving it out is the same
+# bug one layer down: the Swift compiles, the class exists, and React Native is
+# never told about it, so NativeModules.FreeRadicals is still undefined.
+APP_SOURCES = ['FreeRadicals/AppDelegate.swift'] + SHARED +
+              ['FreeRadicals/GateBridge.swift', 'FreeRadicals/GateBridge.m']
 
 project = Xcodeproj::Project.open(PROJECT)
 app = project.targets.find { |t| t.name == APP } or abort "no #{APP} target"
@@ -51,10 +66,41 @@ unless embed
   app.build_phases.insert(app.build_phases.index(app.frameworks_build_phase) + 1, embed)
 end
 
+# Attach only what a target is not already compiling.
+#
+# Skipping an existing target wholesale was not idempotence, it was a blind
+# spot: adding a file to SHARED then had no effect on targets that already
+# existed, so a new shared source silently never reached the extension and the
+# first sign of it was a link error on a Mac — or, worse, a build that worked
+# because the extension never referenced the missing type.
+#
+# Adding a reference a target already has would duplicate the build file, so
+# each path is checked against that target's own compile sources.
+def attach(project, target, group, paths)
+  have = target.source_build_phase.files.filter_map { |f| f.file_ref&.path }
+  paths.reject { |path| have.include?(path) }.each do |path|
+    abort "missing source: #{path}" unless File.exist?(path)
+    ref = project.main_group.find_file_by_path(path) || group.new_reference(path)
+    target.add_file_references([ref])
+    yield path if block_given?
+  end
+end
+
 added = []
+rewired = []
+
+# The app first: without these it builds, launches, and enforces nothing.
+app_group = project.main_group.find_subpath(APP, true)
+app_group.set_source_tree('SOURCE_ROOT')
+attach(project, app, app_group, APP_SOURCES) { |path| rewired << "#{APP}: #{path}" }
 EXTENSIONS.each do |name, (source, needs_shared)|
-  if project.targets.any? { |t| t.name == name }
-    puts "  = #{name} already present, skipping"
+  files = [source] + (needs_shared ? SHARED : [])
+
+  if (existing = project.targets.find { |t| t.name == name })
+    group = project.main_group.find_subpath(name, true)
+    group.set_source_tree('SOURCE_ROOT')
+    attach(project, existing, group, files) { |path| rewired << "#{name}: #{path}" }
+    puts "  = #{name} already present"
     next
   end
 
@@ -81,13 +127,7 @@ EXTENSIONS.each do |name, (source, needs_shared)|
   group = project.main_group.find_subpath(name, true)
   group.set_source_tree('SOURCE_ROOT')
 
-  files = [source] + (needs_shared ? SHARED : [])
-  files.each do |path|
-    abort "missing source: #{path}" unless File.exist?(path)
-    ref = project.main_group.find_file_by_path(path) ||
-          group.new_reference(path)
-    target.add_file_references([ref])
-  end
+  attach(project, target, group, files)
 
   app.add_dependency(target)
   embed.add_file_reference(target.product_reference, true)
@@ -97,3 +137,7 @@ end
 
 project.save
 puts "saved. added: #{added.empty? ? '(none)' : added.join(', ')}"
+unless rewired.empty?
+  puts "       sources attached to existing targets:"
+  rewired.each { |line| puts "         #{line}" }
+end

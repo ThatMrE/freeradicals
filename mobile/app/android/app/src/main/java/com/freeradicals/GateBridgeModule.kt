@@ -1,6 +1,8 @@
 package com.freeradicals
 
 import android.app.AppOpsManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -61,6 +63,53 @@ class GateBridgeModule(private val context: ReactApplicationContext) :
             Arguments.createMap().apply {
                 putBoolean("usageAccess", hasUsageAccess())
                 putBoolean("overlay", Settings.canDrawOverlays(context))
+            },
+        )
+    }
+
+    /**
+     * Put the post on the clipboard, then open somewhere to paste it.
+     *
+     * A prefilled composer URL is a request, not a guarantee: the networks
+     * drop the `text` parameter when the link opens in their app rather than
+     * the browser, and some ignore it outright. The clipboard is the half that
+     * actually survives the hand-off, so it is written first and unconditionally
+     * — if the composer refuses to open, the post is still in hand rather than
+     * lost with the block screen.
+     *
+     * A null url means the network publishes no composer link (Facebook and
+     * Instagram), so the share sheet stands in and the user picks.
+     *
+     * Returns what happened rather than throwing: a failed hand-off must not
+     * take the window with it, because the writing was already done.
+     */
+    @ReactMethod
+    fun copyAndCompose(text: String, url: String?, promise: Promise) {
+        val copied = runCatching {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("Free Radicals post", text))
+        }.isSuccess
+        if (!copied) Log.w(TAG, "could not reach the clipboard")
+
+        val intent = if (url != null) {
+            Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        } else {
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+        }
+        // The block screen is an activity, but this can also be called with no
+        // activity in front, so the task flag is not optional.
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        val opened = runCatching { context.startActivity(intent) }.isSuccess
+        if (!opened) Log.w(TAG, "nothing could open ${url ?: "the share sheet"}")
+
+        promise.resolve(
+            Arguments.createMap().apply {
+                putBoolean("copied", copied)
+                putBoolean("opened", opened)
             },
         )
     }
@@ -136,6 +185,24 @@ class GateBridgeModule(private val context: ReactApplicationContext) :
     }
 
     /**
+     * The phone-wide gate's own state.
+     *
+     * Separate from getBeeperStatus, which answers a different question: whether
+     * Beeper can be posted through. The block screen runs in its own activity
+     * with no settings around it and needs the room; the settings screen needs
+     * the toggle's real value rather than assuming it starts off.
+     */
+    @ReactMethod
+    fun getDeviceGate(promise: Promise) {
+        promise.resolve(
+            Arguments.createMap().apply {
+                putBoolean("enabled", GateState.deviceGateEnabled(context))
+                putString("roomId", GateState.beeperRoomId(context))
+            },
+        )
+    }
+
+    /**
      * Whether Beeper can actually be posted through right now.
      *
      * Four separate booleans rather than one: "you cannot post" is useless to
@@ -158,10 +225,6 @@ class GateBridgeModule(private val context: ReactApplicationContext) :
                 // of Beeper being installed and not logged in, which no
                 // permission prompt will fix.
                 putBoolean("hasChats", canRead && BeeperBridge.chats(context, limit = 1).isNotEmpty())
-                // The block screen runs in its own activity with no settings
-                // around it, so it has to be told where a post goes.
-                putString("roomId", GateState.beeperRoomId(context))
-                putBoolean("deviceGate", GateState.deviceGateEnabled(context))
             },
         )
     }
@@ -262,6 +325,7 @@ class GateBridgeModule(private val context: ReactApplicationContext) :
 
     private companion object {
         const val BEEPER_PERMISSION_REQUEST = 7301
+        const val TAG = "FreeRadicals"
     }
 
     private fun hasUsageAccess(): Boolean {

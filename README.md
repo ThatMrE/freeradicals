@@ -34,13 +34,24 @@ every post buys the same five minutes.
 
 ## Install
 
-Nothing to build — the repository *is* the unpacked extension.
+**Browser.** Nothing to build — the repository *is* the unpacked extension.
 
 1. `chrome://extensions` → turn on **Developer mode**
 2. **Load unpacked** → select this folder
 3. Open `x.com/home`
 
-Chrome 111+.
+Chrome 111+. Packaged zips for Chrome, Edge and Firefox are on
+[the site](https://free-radicals.netlify.app/#install).
+
+**Android.** CI builds a sideloadable APK on every push and publishes it as a
+rolling [pre-release](https://github.com/ThatMrE/freeradicals/releases) — arm64
+and armeabi, debug-signed, so it installs on your own phone and Play would
+never accept it. To gate the whole phone, see
+[docs/PIXEL-TEST.md](docs/PIXEL-TEST.md).
+
+**iOS.** Not installable from here. Screen Time needs Apple's Family Controls
+entitlement, granted on request, and a Mac to build on. Nothing in the port has
+been compiled — see [mobile/app/ios/README.md](mobile/app/ios/README.md).
 
 ## What it gates
 
@@ -90,31 +101,64 @@ Full detail: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Mobile
 
-The gate logic lives in `core/`, which imports nothing — no DOM, no `chrome.*`,
-no React Native. A test fails the build if that ever changes. The Chrome
-extension is one shell over it; a mobile app is another.
+`mobile/app/` is a React Native app over the same `core/` gate as the
+extension: the same rules, the same block screen, the same earned window. That
+works because a window is stored as an absolute timestamp — native code gets
+one number and needs no running JavaScript, which is why the port needed no new
+gate logic at all.
 
-`mobile/app/` is a React Native app sharing that core: the same gate, the same
-block screen, the same earned window.
+### Gating feed apps
 
-- **Android** does what the extension does — `UsageStatsManager` to see the
-  foreground app, then the block screen over it. Wired end to end.
+- **Android** does what the extension does: `UsageStatsManager` to see the
+  foreground app, then the block screen over it. Wired end to end, and CI
+  builds and smoke-tests it on an emulator.
 - **iOS cannot overlay another app, ever.** The supported route is Screen Time
-  (FamilyControls + ManagedSettings + DeviceActivity), which shields the app and
-  routes its unlock button into yours. It needs an entitlement from Apple, and
-  its two extension targets have to be added in Xcode — the sources are
-  written, and the release gate reports iOS as blocked until they exist.
+  — FamilyControls to authorize, ManagedSettings to raise a shield,
+  DeviceActivity to put it back when a window ends. Three extension targets,
+  added by `tools/ios/add-extension-targets.rb` rather than by hand.
 
-Both work because a window is stored as an absolute timestamp: native code gets
-one number and needs no running JavaScript, which is why the mobile port needed
-no new gate logic at all.
+### Gating the whole phone
 
-**Android compiles.** `.github/workflows/android.yml` bundles the JavaScript
-and assembles a release APK on every push, and publishes it to a rolling
-pre-release you can sideload. iOS has not been built: it needs Xcode for the
-two Screen Time extension targets. The unit tests still cover parsing, import
-resolution and the JavaScript↔native method contract, because those failures
-are silent rather than loud. Full guide: [mobile/README.md](mobile/README.md).
+Both platforms can gate the phone itself rather than just feed apps, and they
+do it with different strength. **Neither can sit in front of the passcode** —
+nothing precedes it on either OS — so both land the moment the phone is
+unlocked.
+
+| | Android | iOS |
+| --- | --- | --- |
+| How it covers | Overlay, re-covering in about a second | Screen Time shield over every app and web category |
+| Reaches the home screen | Yes | Yes, except Screen Time's *Always Allowed* |
+| What buys the window | Having written — or, with a Beeper chat set up, a message that provably left | Having written |
+| Gates the unlock itself | No | No |
+
+**Both platforms hand the post off.** Writing it puts the text on the clipboard
+and opens the composer for whichever network you picked, so the post goes out as
+you, in that network's own app. The link is the optional half: networks drop a
+prefilled `text` parameter when it opens in their app rather than the browser,
+and YouTube's composer takes no parameter at all. The clipboard is what actually
+survives the hand-off, so it is written first and unconditionally.
+
+**Android can also post through Beeper**, where a chat is set up. Beeper's
+Android ContentProvider is the only documented on-device send path, and it is
+the stronger version of this: Beeper first, window second, and a refused send
+opens nothing. It is no longer required, because requiring it meant someone
+without Beeper could not open their own phone at all. Beeper labels that API
+experimental, so every call fails toward "could not confirm" rather than toward
+"you posted".
+
+**iOS cannot post through Beeper at all.** Beeper's only documented
+programmatic send paths are its Desktop API, bound to `127.0.0.1`, and that
+Android provider. So the iOS window is bought with having written, which is
+weaker, and the UI says so rather than implying parity.
+
+The iOS shield is broad rather than total: apps in *Always Allowed* escape a
+category shield. That gap is also the escape hatch — Free Radicals belongs
+there, or the gate can shield the only app that lifts it, and a shield's button
+cannot open an app.
+
+Full guides: [mobile/README.md](mobile/README.md),
+[mobile/app/ios/README.md](mobile/app/ios/README.md),
+[docs/PIXEL-TEST.md](docs/PIXEL-TEST.md).
 
 ## Architecture
 

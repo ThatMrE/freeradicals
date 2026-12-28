@@ -32,7 +32,17 @@ export function platformForAppId(appId) {
 }
 
 /** The deep link that opens a platform's native composer with text prefilled. */
-export function composeIntent(platform, text) {
-  const scheme = platform && platform.mobile && platform.mobile.iosScheme;
-  return typeof scheme === 'function' ? scheme(text) : null;
+export function composeIntent(platform, text, os = 'android') {
+  if (!platform) return null;
+  const scheme = platform.mobile && platform.mobile.iosScheme;
+  const web = platform.web && platform.web.composerUrl;
+  const native = typeof scheme === 'function' ? scheme(text) : null;
+  const link = typeof web === 'function' ? web(text) : null;
+
+  // Android gets the https composer first. This used to return the iOS scheme
+  // and nothing else, so on Android it was always null and the composer
+  // hand-off could not fire at all — the button was there and did nothing.
+  // An https link reaches the installed app through its app links, and the
+  // browser when it is not installed; a custom scheme reaches neither.
+  return os === 'ios' ? native || link : link || native;
 }

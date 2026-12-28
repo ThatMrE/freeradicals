@@ -116,10 +116,45 @@ export const beeper = {
     return Native.postToBeeper(roomId, text);
   },
 
-  /** Turn the phone-level gate on, and say where a post goes. */
-  setDeviceGate(enabled, roomId) {
-    if (Platform.OS !== 'android' || !Native) return;
+};
+
+/**
+ * The phone-level gate, which both platforms have — in different strengths.
+ *
+ * Android watches the foreground app and covers it, and the window is bought
+ * with a message that provably left through Beeper. iOS raises a Screen Time
+ * shield over every app and web category, and the window is bought with having
+ * written, because nothing on iOS can send through another app's account.
+ *
+ * Neither can gate the passcode itself. Nothing may precede it on either OS.
+ */
+export const deviceGate = {
+  /**
+   * Turn it on, and on Android say which Beeper chat a post goes to.
+   *
+   * `roomId` is meaningless on iOS and passed as null; the native signatures
+   * match so one call serves both rather than the UI branching here.
+   */
+  set(enabled, roomId) {
+    if (!Native) return;
     Native.setDeviceGate(enabled, roomId ?? null);
+  },
+
+  /**
+   * What the gate is currently set to.
+   *
+   * Asked rather than assumed: a settings screen that starts the toggle at
+   * false shows the gate as off while it is on, and the next tap turns it off
+   * while looking like it turns it on.
+   */
+  async state() {
+    if (!Native) return { enabled: false, roomId: null };
+    return Native.getDeviceGate();
+  },
+
+  /** Whether a post on this platform can actually be sent and checked. */
+  get verifiable() {
+    return Platform.OS === 'android';
   },
 };
 
@@ -129,6 +164,21 @@ export const beeper = {
  * a system picker (the app never learns what they picked), and ManagedSettings
  * raises the shield.
  */
+/**
+ * The hand-off: the post goes to the clipboard, and a composer opens.
+ *
+ * Deliberately separate from the gate. The window is bought by what was
+ * written, and this runs after that decision — so a composer that will not
+ * open, or a clipboard the system refuses, cannot cost someone a window they
+ * already earned.
+ */
+export const compose = {
+  async handoff(text, url) {
+    if (!Native || !Native.copyAndCompose) return { copied: false, opened: false };
+    return Native.copyAndCompose(text, url ?? null);
+  },
+};
+
 export const ios = {
   async isAuthorized() {
     if (Platform.OS !== 'ios' || !Native) return false;

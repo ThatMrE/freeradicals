@@ -4,7 +4,9 @@ import {
 } from 'react-native';
 
 import { PLATFORMS, isPlatformEnabled } from '../../../../core/index.js';
-import { android, beeper, enforcementRequirements, hasNativeModule, ios } from '../native.js';
+import {
+  android, beeper, deviceGate as phoneGate, enforcementRequirements, hasNativeModule, ios,
+} from '../native.js';
 import { theme } from '../theme.js';
 
 /**
@@ -26,11 +28,14 @@ export default function SettingsScreen({ gate, onBack }) {
     if (Platform.OS === 'android') setPermissions(await android.permissions());
     else setPermissions({ screenTime: await ios.isAuthorized() });
 
+    // The gate answers on both platforms; Beeper only on Android.
+    const current = await phoneGate.state();
+    setDeviceGate(Boolean(current.enabled));
+    setRoom(current.roomId || null);
+
     if (Platform.OS !== 'android') return;
     const status = await beeper.status();
     setBp(status);
-    setRoom(status.roomId || null);
-    setDeviceGate(Boolean(status.deviceGate));
     // Only ask for chats once Beeper will actually answer. Querying without the
     // read permission returns an empty list that looks exactly like "you have
     // no chats", which is the wrong thing to tell someone.
@@ -103,15 +108,38 @@ export default function SettingsScreen({ gate, onBack }) {
         onChange={(v) => gate.updateSettings({ blockDuplicatePosts: v })}
       />
 
+      <Text style={styles.section}>GATE THE WHOLE PHONE</Text>
+      <Text style={styles.note}>
+        {Platform.OS === 'android'
+          ? 'Write something that posts through Beeper before the phone is yours. '
+            + 'This cannot sit in front of your PIN — nothing can — but it lands the '
+            + 'moment you unlock, and covers the home screen until a message goes.'
+          : 'Write something before the phone is yours. iOS cannot put anything in '
+            + 'front of your passcode, and no app may draw over another, so this '
+            + 'raises a Screen Time shield over every app and site instead.'}
+      </Text>
+
+      {Platform.OS === 'ios' ? (
+        <>
+          <Text style={styles.note}>
+            Two things to know. The shield is broad, not total: apps you have put in
+            Screen Time's <Text style={styles.em}>Always Allowed</Text> list are not
+            covered, so Phone and Messages stay reachable.
+          </Text>
+          <Text style={styles.note}>
+            That gap is also the way out. Put Free Radicals in Always Allowed, or the
+            gate can shield the only app that lifts it — a shield's button cannot open
+            an app, so there would be no route back to the composer.
+          </Text>
+          <Text style={styles.note}>
+            And the window here is bought with having written, not with a message that
+            provably left: nothing on iOS can send through Beeper for you.
+          </Text>
+        </>
+      ) : null}
+
       {Platform.OS === 'android' ? (
         <>
-          <Text style={styles.section}>GATE THE WHOLE PHONE</Text>
-          <Text style={styles.note}>
-            Write something that posts through Beeper before the phone is yours.
-            This cannot sit in front of your PIN — nothing can — but it lands the
-            moment you unlock, and covers the home screen until a message goes.
-          </Text>
-
           {!bp.installed ? (
             <Text style={styles.note}>
               Beeper is not installed, so there is nothing to post through yet.
@@ -136,12 +164,14 @@ export default function SettingsScreen({ gate, onBack }) {
 
           {chats.length ? (
             <>
-              <Text style={styles.note}>Post into:</Text>
+              <Text style={styles.note}>
+                Post into — and everything you write to open your phone goes here:
+              </Text>
               {chats.slice(0, 12).map((c) => (
                 <Pressable
                   key={c.roomId}
                   style={[styles.chat, c.roomId === room ? styles.chatOn : null]}
-                  onPress={() => { setRoom(c.roomId); beeper.setDeviceGate(deviceGate, c.roomId); }}
+                  onPress={() => { setRoom(c.roomId); phoneGate.set(deviceGate, c.roomId); }}
                 >
                   <Text style={styles.chatText}>{c.title}</Text>
                   <Text style={styles.chatMeta}>{c.protocol}</Text>
@@ -149,21 +179,22 @@ export default function SettingsScreen({ gate, onBack }) {
               ))}
             </>
           ) : null}
-
-          <Toggle
-            label="Gate the phone, not just the feeds"
-            detail={room
-              ? 'Unlocking asks for something written, and sends it through Beeper.'
-              : 'Pick a chat above first — a gate with nowhere to post would never open.'}
-            value={deviceGate}
-            onChange={(on) => {
-              if (on && !room) return;
-              setDeviceGate(on);
-              beeper.setDeviceGate(on, room);
-            }}
-          />
         </>
       ) : null}
+
+      <Toggle
+        label="Gate the phone, not just the feeds"
+        detail={deviceGateDetail({ android: Platform.OS === 'android', room, settings })}
+        value={deviceGate}
+        onChange={(on) => {
+          // Android needs somewhere to post; a gate with nowhere to send would
+          // never open. iOS has no such requirement, so it must not inherit the
+          // Android guard — that would make the toggle permanently dead there.
+          if (on && Platform.OS === 'android' && !room) return;
+          setDeviceGate(on);
+          phoneGate.set(on, room);
+        }}
+      />
 
       <Text style={styles.section}>WHERE IT APPLIES</Text>
       {PLATFORMS.map((p) => (
@@ -178,6 +209,23 @@ export default function SettingsScreen({ gate, onBack }) {
       ))}
     </ScrollView>
   );
+}
+
+/**
+ * What arming the toggle will actually do, in the user's own terms.
+ *
+ * Split out because it differs by platform in two ways at once — what gets
+ * covered, and what the window costs — and a nested ternary in the JSX was
+ * unreadable at three branches.
+ */
+function deviceGateDetail({ android: isAndroid, room, settings }) {
+  if (!isAndroid) {
+    return `Unlocking asks for something written; ${settings.minChars} characters opens `
+      + 'every shielded app.';
+  }
+  return room
+    ? 'Unlocking asks for something written, and sends it through Beeper.'
+    : 'Pick a chat above first — a gate with nowhere to post would never open.';
 }
 
 function Toggle({ label, detail, value, onChange }) {
@@ -214,6 +262,7 @@ function NumberField({ label, detail, value, onChange }) {
 
 const styles = StyleSheet.create({
   note: { color: theme.muted, fontSize: 13, lineHeight: 19, marginBottom: 10 },
+  em: { color: theme.text, fontWeight: '600' },
   grant: {
     backgroundColor: theme.accent, borderRadius: 10, paddingVertical: 11,
     alignItems: 'center', marginBottom: 12,

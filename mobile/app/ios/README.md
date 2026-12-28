@@ -39,11 +39,59 @@ with ITMS-90349 after a clean build. `tests/ios.test.js` pins all three.
 2. `GateBridge.setGateState` raises `ManagedSettingsStore.shield.applications`
    when the gate shuts, and schedules a `DeviceActivity` interval when it opens.
 3. The shield appears. `ShieldConfiguration` draws it; `ShieldAction` returns
-   `.defer` on the primary button, which sends the user into the app where the
-   composer is waiting. An extension cannot host a compose box.
+   `.defer` on the primary button. **That does not open the app** — a shield's
+   button cannot launch one, which is the step iOS has and Android does not:
+   the user opens Free Radicals themselves. An extension cannot host a compose
+   box, so there is nowhere else for the writing to happen.
 4. Publishing opens the window. When it ends, iOS wakes
    `GateMonitorExtension.intervalDidEnd` with no app and no JavaScript running,
    and the shield goes straight back up. That is what makes the timer honest.
+
+## The phone-wide gate, and why it is weaker here
+
+Android gates the phone by watching the foreground app and covering it, and
+buys the window with a message that provably left through Beeper. Neither half
+of that exists on iOS:
+
+- **The unlock cannot be gated.** Nothing precedes the passcode on any OS.
+- **Nothing can send through Beeper.** Beeper's only documented programmatic
+  send paths are its Desktop API, bound to `127.0.0.1`, and an Android
+  ContentProvider. There is no iOS equivalent, so the window here is bought with
+  *having written*, not with a confirmed send. Beeper is Matrix-based and a
+  token-based route may exist, but it is undocumented for this use, would mean
+  storing the user's access token, and is not built.
+
+What iOS can do is raise a shield over everything at once — every app category
+and every web category — which `Shield.raise` does when the gate is on. Two
+things follow, and both are in the UI rather than left to be discovered:
+
+1. **Broad is not total.** Apps in Screen Time's *Always Allowed* list escape a
+   category shield, so Phone and Messages stay reachable. Right default for a
+   phone; still, "everything" overstates it.
+2. **That gap is the escape hatch.** Because Always Allowed escapes the shield,
+   putting Free Radicals there is what keeps the composer reachable. Without it
+   the gate can shield the only app that lifts it, and since a shield button
+   cannot open an app, there would be no way back. `.all(except:)` is not used
+   instead: the app never learns its own token, and developers report exceptions
+   being shielded anyway behind a generic "Restricted" screen.
+
+## Every target must compile what it uses
+
+The app target shipped compiling `AppDelegate.swift` and nothing else. Every
+other Swift file existed in the repo and was in no target's build phase, so
+`GateBridge` was never compiled, `@objc(FreeRadicals)` never registered, and
+`NativeModules.FreeRadicals` would have been undefined on a device. `GateBridge.m`,
+which carries the `RCT_EXTERN_MODULE` macro, was missing too.
+
+None of that is a build failure. `native.js` degrades to a no-op when the module
+is absent, so the symptom is an app that launches, looks right, and enforces
+nothing.
+
+`tools/ios/add-extension-targets.rb` now reconciles sources on targets that
+already exist instead of skipping them — adding a file to `SHARED` used to have
+no effect on anything already created — and `tests/ios.test.js` asserts target
+membership, not merely that the file is on disk. Same lesson as the
+entitlements: assert the reference.
 
 ## The App Group is not optional on any target
 

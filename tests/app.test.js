@@ -99,9 +99,12 @@ const ANDROID_ONLY = [
   // The phone-level gate and Beeper. iOS has no equivalent: nothing there lets
   // one app send through another's account, and Screen Time cannot gate the
   // unlock, so these are Android-only by the platform rather than by choice.
-  'getBeeperStatus', 'requestBeeperPermissions', 'listBeeperChats',
-  'postToBeeper', 'setDeviceGate',
+  'getBeeperStatus', 'requestBeeperPermissions', 'listBeeperChats', 'postToBeeper',
 ];
+// setDeviceGate is deliberately NOT in either list: both platforms export it.
+// iOS raises a Screen Time shield instead of an overlay, and buys the window
+// with having written rather than with a confirmed send, but the gate itself
+// exists on both and the JS calls one method.
 const IOS_ONLY = ['isAuthorized', 'requestAuthorization', 'presentAppPicker'];
 
 test('every platform-specific native call is guarded by a Platform check', () => {
@@ -366,6 +369,43 @@ test('the gate service answers every start request, not just the first', () => {
     'promoting in onCreate answers only the first start; onStartCommand covers every one');
 });
 
+/**
+ * Leaving the block screen must cover the phone again, every time.
+ *
+ * The watcher dedupes with `lastBlocked` so that sitting in a blocked app
+ * costs one block screen rather than one a second. But in device mode the gate
+ * is closed continuously, so the branch that cleared `lastBlocked` — not
+ * watched, or the window is open — never ran, and every app got exactly one
+ * block per closed period. Press home a second time and the launcher was
+ * recognised as already covered: no block, phone usable, mid-post. Reported
+ * from a Pixel as "it's showing the screen even before I fully finish
+ * writing".
+ *
+ * The fix is to clear it when our own screen reaches the front, which is also
+ * the only moment that proves the previous block actually landed.
+ */
+test('leaving the block screen covers the phone again, not just the first time', () => {
+  const src = read('mobile/app/android/app/src/main/java/com/freeradicals/FeedGateService.kt');
+
+  const own = src.indexOf('foreground == packageName');
+  assert.ok(own > 0, 'the watcher must still ignore its own screen');
+
+  // The reset has to live in that branch, not merely somewhere in the file.
+  // Scoped to the closing brace rather than the next `return`, because prose in
+  // the comment contains the word and would cut the slice short.
+  const branch = src.slice(own, src.indexOf('\n        }', own));
+  assert.match(
+    branch, /lastBlocked = null/,
+    'seeing our own block screen must clear lastBlocked, or leaving it a second '
+    + 'time finds the app already marked as covered and nothing re-covers it',
+  );
+
+  // And the dedupe it protects must still be there: dropping it instead would
+  // relaunch the activity once a second.
+  assert.match(src, /if \(lastBlocked == foreground\) return/,
+    'the once-per-visit dedupe must stay; clearing it on our own screen is what makes it safe');
+});
+
 test('a refused promotion stops the service rather than crashing it', () => {
   const src = read('mobile/app/android/app/src/main/java/com/freeradicals/FeedGateService.kt');
 
@@ -503,4 +543,28 @@ test('the unlock receiver is registered in code, not declared in the manifest', 
   const service = read('mobile/app/android/app/src/main/java/com/freeradicals/FeedGateService.kt');
   assert.match(service, /deviceGate\.register\(\)/, 'the watcher must arm the device gate');
   assert.match(service, /deviceGate\.unregister\(\)/, 'and let go of it when it stops');
+});
+
+/**
+ * The phone gate must not borrow the feed gate's words.
+ *
+ * "This feed is locked" in front of someone whose whole phone is gated reads as
+ * a bug, and the sentence under it would promise to open a feed that was never
+ * what they were trying to reach.
+ */
+test('the phone gate says the phone is locked, not the feed', () => {
+  const screen = read('mobile/bridge/BlockScreen.jsx');
+
+  assert.match(screen, /BlockScreen\(\{[^}]*\bmode\b/,
+    'the block screen has to be told which gate it is drawing');
+  assert.match(screen, /const device = mode === 'device'/);
+  assert.match(screen, /heading: 'Your phone', inline: 'your phone'/,
+    'device mode needs its own words');
+
+  // And the shell has to actually hand the mode over — the screen cannot infer
+  // it. This was wrong once: BlockOnly accepted `mode`, used it to route the
+  // Beeper send, and never passed it down, so the phone gate rendered feed copy.
+  const shell = read('mobile/app/src/BlockOnly.jsx');
+  assert.match(shell, /mode=\{props\.mode\}/,
+    'BlockOnly must pass mode to BlockScreen, not just use it itself');
 });

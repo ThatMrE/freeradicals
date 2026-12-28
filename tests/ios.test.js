@@ -139,9 +139,129 @@ test('the shared read model is reachable from the monitor extension', () => {
   const bridge = read('FreeRadicals/GateBridge.swift');
   assert.ok(!bridge.includes('enum SelectionStore'),
     'SelectionStore must not also be defined in the bridge — duplicate symbols');
-  assert.ok(read('DeviceActivityMonitor/GateMonitorExtension.swift').includes('SelectionStore'),
-    'the monitor is what puts the shield back; it needs the selection');
+  // The monitor reaches the selection through Shield now, rather than reading
+  // it itself — both processes raise the shield and they must do it the same
+  // way. What matters is still that the monitor can get there, so this follows
+  // the indirection instead of insisting on the old direct reference.
+  const monitor = read('DeviceActivityMonitor/GateMonitorExtension.swift');
+  assert.match(monitor, /Shield\.raise\(/,
+    'the monitor is what puts the shield back; it has to raise one');
+  assert.ok(read('FreeRadicals/Shield.swift').includes('SelectionStore.load()'),
+    'and the shield it raises is the one built from the selection');
   for (const f of ['GateState.swift', 'SelectionStore.swift']) {
     assert.ok(PBX.includes(f), `${f} is not in the project at all`);
   }
+});
+
+/**
+ * Target membership, which is a different claim from "the file is there".
+ *
+ * Every Swift file in this port existed in the repo while the app target
+ * compiled exactly one of them. `GateBridge.swift` was not built, so
+ * `@objc(FreeRadicals)` never registered, `NativeModules.FreeRadicals` would
+ * have been undefined on a device, and native.js degrades to a no-op when the
+ * module is absent — so the symptom was never a crash. It was an app that
+ * launched, looked right, and shielded nothing.
+ *
+ * This is the entitlements lesson one level over: assert what the target
+ * compiles, not what the directory contains.
+ */
+function compileSources(target) {
+  // Parsed from the PBXNativeTarget section rather than by searching for the
+  // target's name: that name also labels its group, its product reference and
+  // its dependency entries, and a non-greedy span from any of those happily
+  // runs on to the *next* block that says isa = PBXNativeTarget. The first
+  // version of this helper did exactly that and confidently reported the app's
+  // sources as the extension's.
+  const section = /\/\* Begin PBXNativeTarget section \*\/([\s\S]*?)\/\* End PBXNativeTarget section \*\//
+    .exec(PBX);
+  assert.ok(section, 'no PBXNativeTarget section');
+
+  // Each object in the section is one block ending at a dedented "};".
+  const blocks = section[1].split(/\n\t\t\};/);
+  const block = blocks.find((b) => new RegExp(String.raw`name = "?${target}"?;`).test(b));
+  assert.ok(block, `no PBXNativeTarget named ${target}`);
+
+  const phase = /([0-9A-F]{24}) \/\* Sources \*\//.exec(block);
+  assert.ok(phase, `${target} has no Sources build phase`);
+
+  const phaseBlock = new RegExp(
+    String.raw`${phase[1]} \/\* Sources \*\/ = \{[\s\S]*?files = \(([\s\S]*?)\);`,
+  ).exec(PBX);
+  assert.ok(phaseBlock, `${target}'s Sources phase has no files list`);
+
+  return [...phaseBlock[1].matchAll(/\/\* (.+?) in Sources \*\//g)].map((m) => m[1]);
+}
+
+test('the app target compiles the native module, not just AppDelegate', () => {
+  const sources = compileSources('FreeRadicals');
+
+  for (const file of ['AppDelegate.swift', 'GateBridge.swift', 'GateBridge.m', 'GateState.swift',
+    'SelectionStore.swift', 'Shield.swift']) {
+    assert.ok(sources.includes(file),
+      `the app target does not compile ${file} — it exists in the repo and is never built, `
+      + 'so nothing it defines reaches the device');
+  }
+});
+
+test('every native method the iOS bridge exports is also declared to React Native', () => {
+  // Two files have to agree. The Swift defines the method; GateBridge.m is what
+  // tells React Native it exists. A method in one and not the other fails
+  // silently — the JS call is simply never delivered, with no error anywhere.
+  const swift = read('FreeRadicals/GateBridge.swift');
+  const objc = read('FreeRadicals/GateBridge.m');
+
+  const exported = [...swift.matchAll(/@objc\((\w+)[:\w]*\)\s*\n\s*(?:static )?func (\w+)/g)]
+    .map((m) => m[2]);
+  assert.ok(exported.length >= 4, `expected to have found the @objc methods, got ${exported}`);
+
+  for (const name of exported) {
+    assert.ok(objc.includes(`RCT_EXTERN_METHOD(${name}`),
+      `GateBridge.swift exports ${name}() and GateBridge.m never declares it, `
+      + 'so the JS call would never arrive');
+  }
+});
+
+test('the monitor extension compiles the shared gate model and the shield', () => {
+  const sources = compileSources('DeviceActivityMonitor');
+
+  // The extension runs in its own process and re-raises the shield with no app
+  // alive. It needs the state model, the selection, and the shield rule.
+  for (const file of ['GateMonitorExtension.swift', 'GateState.swift',
+    'SelectionStore.swift', 'Shield.swift']) {
+    assert.ok(sources.includes(file), `DeviceActivityMonitor does not compile ${file}`);
+  }
+});
+
+test('no target compiles the same file twice', () => {
+  for (const target of ['FreeRadicals', 'ShieldConfiguration', 'ShieldAction',
+    'DeviceActivityMonitor']) {
+    const sources = compileSources(target);
+    const seen = new Set();
+    for (const file of sources) {
+      assert.ok(!seen.has(file),
+        `${target} compiles ${file} twice — re-running the wiring script duplicated a build file`);
+      seen.add(file);
+    }
+  }
+});
+
+test('the shield rule lives in one place, so the app and the extension agree', () => {
+  // Both processes raise the shield. When they did it with their own copies of
+  // the rule, a change to one was a shield that behaved differently depending
+  // on whether the app or the extension happened to raise it.
+  const bridge = read('FreeRadicals/GateBridge.swift');
+  const monitor = read('DeviceActivityMonitor/GateMonitorExtension.swift');
+
+  for (const [name, src] of [['GateBridge', bridge], ['GateMonitorExtension', monitor]]) {
+    assert.match(src, /Shield\.(raise|lower)\(/,
+      `${name} must go through Shield rather than setting store.shield itself`);
+    assert.ok(!/store\.shield\.application(s|Categories) =/.test(src),
+      `${name} sets store.shield directly; that is the duplication Shield exists to remove`);
+  }
+
+  // And the phone-wide gate must not quietly shield the app that lifts it.
+  const shield = read('FreeRadicals/Shield.swift');
+  assert.match(shield, /Always Allowed/,
+    'Shield has to document the escape hatch: a broad shield can cover the composer');
 });

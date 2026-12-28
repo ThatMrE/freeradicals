@@ -14,11 +14,12 @@ class GateMonitorExtension: DeviceActivityMonitor {
     override func intervalDidEnd(for activity: DeviceActivityName) {
         super.intervalDidEnd(for: activity)
 
-        GateState(status: "locked", unlockedUntil: 0).save()
+        // Keep the user's phone-wide setting; only the window has ended.
+        let deviceGate = GateState.load().deviceGate
+        GateState(status: "locked", unlockedUntil: 0, deviceGate: deviceGate).save()
 
-        if let selection = SelectionStore.load() {
-            store.shield.applications = selection.applicationTokens
-            store.shield.applicationCategories = .specific(selection.categoryTokens)
-        }
+        // The same raise the app uses. Re-raising differently from the app is
+        // how a window ends with the wrong shield, or none.
+        Shield.raise(store, deviceGate: deviceGate)
     }
 }

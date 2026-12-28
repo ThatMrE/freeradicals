@@ -5,7 +5,8 @@ import { getPlatform } from '../../../core/index.js';
 import { composeIntent } from '../../bridge/appIds.js';
 import { BlockScreen } from '../../bridge/BlockScreen.jsx';
 import { useGate } from '../../bridge/useGate.js';
-import { android, beeper, compose, deviceGate, gateBridge } from './native.js';
+import { android, compose, deviceGate, gateBridge } from './native.js';
+import * as buffer from './buffer.js';
 import { theme } from './theme.js';
 
 /**
@@ -19,36 +20,42 @@ import { theme } from './theme.js';
 export default function BlockOnly(props) {
   const gate = useGate({ native: gateBridge });
   const device = props.mode === 'device';
-  const [room, setRoom] = useState(null);
+  const [channel, setChannel] = useState(null);
 
-  // Which Beeper chat a post goes to. The block screen is its own activity with
-  // no settings screen around it, so it has to ask.
+  // Which Buffer channel a post goes to. The block screen is its own activity
+  // with no settings screen around it, so it has to ask.
   useEffect(() => {
     if (!device) return;
     let live = true;
-    deviceGate.state().then((s) => { if (live) setRoom(s.roomId || null); });
+    buffer.status().then((s) => {
+      if (live && s.connected && s.channelId) setChannel(s);
+    });
     return () => { live = false; };
   }, [device]);
 
   /**
-   * In device mode the post has to actually leave through Beeper before the
-   * phone opens. This is the whole difference between a gate and a reminder:
-   * the window is bought with a message that exists, not with having typed.
+   * In device mode, where a Buffer channel is set up, the post has to be
+   * accepted before the phone opens. That is the difference between a gate and
+   * a reminder: the window is bought with a post that exists, not with having
+   * typed.
    *
-   * The order matters. Beeper first, and the gate's own window second, so a
-   * refused send never opens anything. Doing it the other way round would mean
-   * a failed post still unlocked the phone, which is the one outcome that makes
-   * the feature pointless.
+   * The order matters. Buffer first, the gate's own window second, so a refused
+   * post never opens anything. The other way round would mean a failed post
+   * still unlocked the phone, which is the one outcome that makes the feature
+   * pointless.
    */
   const submit = useCallback(async (text, platformId) => {
-    // A Beeper chat, where one is set up, is still the strongest version of
-    // this: the window is bought by a message that provably left. It is no
-    // longer required, though. Requiring it meant someone who had not set
-    // Beeper up could not open their own phone at all, and a send that
-    // Beeper refused left the post stranded on a screen with no way out.
-    if (device && room) {
-      const result = await beeper.post(room, text);
-      if (!result.sent) return { ok: false, message: explain(result) };
+    // A connected Buffer channel is the strong version of this: the window is
+    // bought by a post the service accepted. It stays optional, as the Beeper
+    // chat it replaces became — requiring it would mean someone who has not
+    // connected an account cannot open their own phone at all, and a refusal
+    // would strand the post on a screen with no way out.
+    //
+    // Unlike Beeper, this is not Android-only: Buffer is plain HTTPS, so the
+    // same promise holds on iOS.
+    if (device && channel?.channelId) {
+      const result = await buffer.post(text, channel.channelId);
+      if (!result.ok) return { ok: false, message: result.message };
     }
 
     const res = await gate.submitPost(text, platformId);
@@ -62,7 +69,7 @@ export default function BlockOnly(props) {
     const platform = getPlatform(platformId);
     await compose.handoff(text, composeIntent(platform, text, Platform.OS));
     return res;
-  }, [device, room, gate]);
+  }, [device, channel, gate]);
 
   // The post bought a window, so this screen's job is done. Native closes the
   // activity rather than JavaScript hiding its own contents, so the user lands
@@ -84,25 +91,6 @@ export default function BlockOnly(props) {
       />
     </SafeAreaView>
   );
-}
-
-/**
- * Say what went wrong in words that name the fix.
- *
- * Each of these has a different remedy, and "could not post" leaves the user
- * guessing which — install, log in, grant, or try again.
- */
-function explain(result) {
-  switch (result.reason) {
-    case 'notInstalled':
-      return 'Beeper is not installed on this phone, so there is nothing to post through.';
-    case 'noPermission':
-      return 'Beeper has not given Free Radicals permission to send. Grant it in Settings, then try again.';
-    case 'unsupported':
-      return 'Posting through Beeper only works on Android.';
-    default:
-      return `Beeper did not accept the message${result.detail ? `: ${result.detail}` : '.'}`;
-  }
 }
 
 /**

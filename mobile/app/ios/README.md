@@ -47,19 +47,20 @@ with ITMS-90349 after a clean build. `tests/ios.test.js` pins all three.
    `GateMonitorExtension.intervalDidEnd` with no app and no JavaScript running,
    and the shield goes straight back up. That is what makes the timer honest.
 
-## The phone-wide gate, and why it is weaker here
+## The phone-wide gate, and how it differs here
 
-Android gates the phone by watching the foreground app and covering it, and
-buys the window with a message that provably left through Beeper. Neither half
-of that exists on iOS:
+Android gates the phone by watching the foreground app and covering it. iOS
+cannot do that, and cannot gate the unlock either — nothing precedes the
+passcode on any OS. What it can do is raise a Screen Time shield over
+everything at once.
 
-- **The unlock cannot be gated.** Nothing precedes the passcode on any OS.
-- **Nothing can send through Beeper.** Beeper's only documented programmatic
-  send paths are its Desktop API, bound to `127.0.0.1`, and an Android
-  ContentProvider. There is no iOS equivalent, so the window here is bought with
-  *having written*, not with a confirmed send. Beeper is Matrix-based and a
-  token-based route may exist, but it is undocumented for this use, would mean
-  storing the user's access token, and is not built.
+**What is no longer weaker: posting.** This used to say the iOS window was
+bought with merely *having written*, because the only on-device send path
+available was an Android ContentProvider with no iOS equivalent. Posting now
+goes through Buffer, which is plain HTTPS and works identically here, so both
+platforms buy the window the same way: with a post the service accepted. The
+difference that remains is in how the phone is covered, not in what a window
+costs.
 
 What iOS can do is raise a shield over everything at once — every app category
 and every web category — which `Shield.raise` does when the gate is on. Two

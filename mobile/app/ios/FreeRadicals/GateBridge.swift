@@ -1,3 +1,4 @@
+import CryptoKit
 import DeviceActivity
 import FamilyControls
 import ManagedSettings
@@ -34,12 +35,14 @@ class GateBridge: NSObject {
 
     /// Turn the phone-wide gate on or off.
     ///
-    /// Mirrors Android's method of the same name, with one difference the UI has
-    /// to say out loud: there is no roomId, because nothing on iOS can send
-    /// through Beeper. Android's gate is bought with a message that provably
-    /// left; this one is bought with having written.
-    @objc(setDeviceGate:roomId:)
-    func setDeviceGate(_ enabled: Bool, roomId: NSString?) {
+    /// Mirrors Android's method of the same name exactly. It used to differ —
+    /// Android could buy the gate with a message that provably left, through a
+    /// bridge that has no iOS equivalent, while this platform could only ask
+    /// that something was written. Posting now goes through Buffer, which is
+    /// plain HTTPS and works the same here, so the two platforms make the same
+    /// promise and this signature no longer carries a room id.
+    @objc(setDeviceGate:)
+    func setDeviceGate(_ enabled: Bool) {
         let current = GateState.load()
         let next = GateState(status: current.status,
                              unlockedUntil: current.unlockedUntil,
@@ -86,9 +89,7 @@ class GateBridge: NSObject {
     @objc(getDeviceGate:rejecter:)
     func getDeviceGate(_ resolve: @escaping RCTPromiseResolveBlock,
                        rejecter reject: @escaping RCTPromiseRejectBlock) {
-        // roomId is always null: nothing on iOS can send through Beeper. It is
-        // returned anyway so one JS shape serves both platforms.
-        resolve(["enabled": GateState.load().deviceGate, "roomId": NSNull()])
+        resolve(["enabled": GateState.load().deviceGate])
     }
 
     /// Raise or lower the shield, and schedule the re-raise.
@@ -150,6 +151,79 @@ class GateBridge: NSObject {
 
             let picker = UIHostingController(rootView: AppPickerView())
             root.present(picker, animated: true)
+        }
+    }
+
+    // MARK: - Crypto for PKCE
+
+    /// Random bytes, base64, from the system CSPRNG.
+    ///
+    /// React Native has no WebCrypto, and a guessable PKCE verifier would
+    /// defeat the only protection an intercepted authorization code has.
+    @objc
+    func randomBytes(_ length: NSNumber,
+                     resolver resolve: @escaping RCTPromiseResolveBlock,
+                     rejecter reject: @escaping RCTPromiseRejectBlock) {
+        var bytes = [UInt8](repeating: 0, count: length.intValue)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        guard status == errSecSuccess else {
+            // Failing loudly beats falling back to a weak source.
+            reject("random_failed", "the system CSPRNG refused", nil)
+            return
+        }
+        resolve(Data(bytes).base64EncodedString())
+    }
+
+    /// SHA-256 of a UTF-8 string, base64.
+    @objc
+    func sha256(_ text: String,
+                resolver resolve: @escaping RCTPromiseResolveBlock,
+                rejecter reject: @escaping RCTPromiseRejectBlock) {
+        let digest = SHA256.hash(data: Data(text.utf8))
+        resolve(Data(digest).base64EncodedString())
+    }
+
+    // MARK: - Secure storage
+
+    /// Read a credential from the keychain.
+    ///
+    /// Resolves null when absent, matching Android's `secureGet`. The caller
+    /// cannot tell "nothing stored" from "unreadable", and does not need to:
+    /// both mean there is no usable connection and the fix is to connect
+    /// again.
+    @objc
+    func secureGet(_ key: String,
+                   resolver resolve: @escaping RCTPromiseResolveBlock,
+                   rejecter reject: @escaping RCTPromiseRejectBlock) {
+        resolve(Keychain.get(key))
+    }
+
+    /// Write a credential, rejecting if it did not land.
+    ///
+    /// A failed write reported as success would, with a rotating single-use
+    /// refresh token, strand the account: the spent token stays on disk and
+    /// the live replacement is lost.
+    @objc
+    func secureSet(_ key: String,
+                   value: String,
+                   resolver resolve: @escaping RCTPromiseResolveBlock,
+                   rejecter reject: @escaping RCTPromiseRejectBlock) {
+        if Keychain.set(key, value) {
+            resolve(true)
+        } else {
+            reject("secure_write_failed", "could not store \(key)", nil)
+        }
+    }
+
+    /// Forget a credential.
+    @objc
+    func secureRemove(_ key: String,
+                      resolver resolve: @escaping RCTPromiseResolveBlock,
+                      rejecter reject: @escaping RCTPromiseRejectBlock) {
+        if Keychain.remove(key) {
+            resolve(true)
+        } else {
+            reject("secure_remove_failed", "could not remove \(key)", nil)
         }
     }
 

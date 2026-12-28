@@ -13,7 +13,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SITE = join(dirname(fileURLToPath(import.meta.url)), '..', 'site');
-const pages = readdirSync(SITE).filter((f) => f.endsWith('.html'));
+// Recursive: the OAuth landing page lives in site/oauth/, and a page nobody
+// scans is a page whose broken links and blocked scripts nobody finds.
+const htmlUnder = (dir, prefix = '') => readdirSync(join(SITE, dir), { withFileTypes: true })
+  .flatMap((entry) => (entry.isDirectory()
+    ? htmlUnder(join(dir, entry.name), `${prefix}${entry.name}/`)
+    : (entry.name.endsWith('.html') ? [`${prefix}${entry.name}`] : [])));
+const pages = htmlUnder('.');
 const problems = [];
 let checked = 0;
 
@@ -35,16 +41,34 @@ for (const pageName of pages) {
 // script-src at all. A browser silently ignores what that forbids, so the page
 // renders subtly wrong in production and correctly on a local file:// open.
 // Check the pages against the policy actually being served.
-const csp = /Content-Security-Policy = "([^"]+)"/.exec(
-  readFileSync(join(SITE, '..', 'netlify.toml'), 'utf8'),
-)?.[1];
-if (!csp) {
+// netlify.toml carries more than one policy now: the site-wide one, and a
+// narrower one for /oauth/*, which is the single page allowed a script. Match
+// each page against the most specific block that covers it, or a page would be
+// checked against a policy that is not the one serving it — in either
+// direction.
+const toml = readFileSync(join(SITE, '..', 'netlify.toml'), 'utf8');
+const policies = [...toml.matchAll(
+  /for = "([^"]+)"\s*\[headers\.values\]\s*Content-Security-Policy = "([^"]+)"/g,
+)].map(([, forPath, policy]) => ({ forPath, policy }));
+
+if (!policies.length) {
   problems.push('netlify.toml declares no Content-Security-Policy');
 } else {
-  const directive = (name) => new RegExp(`(?:^|;)\\s*${name} ([^;]+)`).exec(csp)?.[1] ?? '';
-  const styleSrc = directive('style-src') || directive('default-src');
-  const scriptSrc = directive('script-src') || directive('default-src');
+  const policyFor = (pageName) => {
+    const path = `/${pageName}`;
+    const matches = policies.filter(({ forPath }) => {
+      const base = forPath.replace(/\*$/, '');
+      return forPath.endsWith('*') ? path.startsWith(base) : path === forPath;
+    });
+    // Longest prefix wins, which is how a specific rule is meant to beat /*.
+    return matches.sort((a, b) => b.forPath.length - a.forPath.length)[0]?.policy ?? '';
+  };
+
   for (const pageName of pages) {
+    const csp = policyFor(pageName);
+    const directive = (name) => new RegExp(`(?:^|;)\\s*${name} ([^;]+)`).exec(csp)?.[1] ?? '';
+    const styleSrc = directive('style-src') || directive('default-src');
+    const scriptSrc = directive('script-src') || directive('default-src');
     const html = readFileSync(join(SITE, pageName), 'utf8');
     if (/ style="/.test(html) && !styleSrc.includes("'unsafe-inline'")) {
       problems.push(`${pageName} uses inline style attributes, which style-src (${styleSrc.trim()}) drops`);

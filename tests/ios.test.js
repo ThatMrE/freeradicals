@@ -197,7 +197,7 @@ test('the app target compiles the native module, not just AppDelegate', () => {
   const sources = compileSources('FreeRadicals');
 
   for (const file of ['AppDelegate.swift', 'GateBridge.swift', 'GateBridge.m', 'GateState.swift',
-    'SelectionStore.swift', 'Shield.swift']) {
+    'SelectionStore.swift', 'Shield.swift', 'Keychain.swift']) {
     assert.ok(sources.includes(file),
       `the app target does not compile ${file} — it exists in the repo and is never built, `
       + 'so nothing it defines reaches the device');
@@ -227,6 +227,8 @@ test('the monitor extension compiles the shared gate model and the shield', () =
 
   // The extension runs in its own process and re-raises the shield with no app
   // alive. It needs the state model, the selection, and the shield rule.
+  // Keychain.swift is deliberately absent: the extension re-raises the shield
+  // and never reads a token, so it should not carry the code that can.
   for (const file of ['GateMonitorExtension.swift', 'GateState.swift',
     'SelectionStore.swift', 'Shield.swift']) {
     assert.ok(sources.includes(file), `DeviceActivityMonitor does not compile ${file}`);

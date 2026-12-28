@@ -3,9 +3,9 @@
 Write something before the phone is yours again.
 
 Writing it copies the post to the clipboard and opens the composer for whichever
-network you pick on the block screen, so you paste and post in that app. Beeper
-is optional and stronger where it is set up: with a chat chosen, the message is
-sent through it first and a refusal opens nothing.
+network you pick on the block screen, so you paste and post in that app. Buffer
+is optional and stronger where it is connected: with a channel chosen, the post
+goes to Buffer first and a refusal opens nothing.
 
 ## What this actually does, and what it cannot
 
@@ -28,21 +28,27 @@ claiming the HOME role would mean shipping a real home screen, and a half-built
 one leaves you with no usable launcher the moment the gate opens. A one-second
 re-cover is a better trade than a phone you cannot use.
 
-## Why Beeper, and how it is reached
+## Why Buffer, and how it is reached
 
-Beeper has no cloud API a phone can call. Its official REST API runs on
-`localhost:23373` beside Beeper Desktop and stays bound to `127.0.0.1` unless
-you open a tunnel — and Beeper's own docs warn that exposing it "might allow
-others to send messages on your behalf".
+Buffer publishes to your own social accounts over plain HTTPS, which makes it
+the first posting path here that works the same on a Pixel and an iPhone. It
+replaced a Beeper integration that only ever worked on Android, through a
+ContentProvider with no iOS equivalent.
 
-What works on-device is **Beeper Android's ContentProvider** (`com.beeper.api`).
-It is the only documented programmatic send path, needs no network of ours, and
-the message goes out as you, through whichever network that chat bridges.
+It also fits the one hard rule in `core/connect/`: no client secrets, ever.
+Buffer's docs say public clients "authenticate with the `code_verifier` alone
+and must **not** send a `client_secret`", with auth-code + PKCE "required for
+all Buffer OAuth clients". So there is no backend and nothing secret shipped in
+the app.
 
-Beeper labels that API **Experimental** and says it is subject to change. So
-every call here fails toward "could not confirm" and never toward "you posted".
-If Beeper renames a column tomorrow, the gate stops opening rather than opening
-for free.
+The access token is held in **EncryptedSharedPreferences**, with its master key
+in the Android keystore — not in ordinary preferences, which are a plaintext
+file. If that store cannot be opened the app refuses to hold a token rather
+than falling back to cleartext.
+
+**Posts go to Buffer's queue**, at the channel's next scheduled slot. Buffer's
+docs mention sharing "now" in prose but publish no value for it, so that is not
+guessed. A queued post is still a real commitment.
 
 ## Install
 
@@ -58,29 +64,37 @@ Play will never accept it.
 
 ## Set up, in this order
 
-**1. Install Beeper and sign in.** The gate can see Beeper's chats only once it
-is logged in. Installed-but-not-logged-in returns zero chats, which the settings
-screen calls out specifically rather than showing "no chats".
-
-**2. Grant the two OS permissions.** Settings in the app → Enforcement:
+**1. Grant the two OS permissions.** Settings in the app → Enforcement:
 - **Usage access** — lets the watcher see which app is in front
 - **Display over other apps** — lets the gate cover what you just opened
 
 Neither can be granted from a normal prompt; both live in system Settings, and
 the app links straight to the right pages.
 
-**3. Let Free Radicals post through Beeper.** Settings → *Gate the whole phone*
-→ the grant button. This asks for Beeper's own two runtime permissions,
-`READ_PERMISSION` and `SEND_PERMISSION`. You can deny either; the gate then says
-which is missing rather than failing quietly.
+**2. Connect Buffer (optional).** Settings → *Gate the whole phone* → **Connect
+a Buffer account**. This opens Buffer's consent screen in the browser. When you
+approve, Buffer redirects to `free-radicals.netlify.app/oauth/buffer`, which
+bounces straight back into the app with the result.
 
-**4. Pick a chat.** Post into a note-to-self or a quiet channel unless you want
-your reflections arriving in a group thread. **Whatever you choose will receive
-every message you write to open your phone.** Choose accordingly.
+That hop through the browser exists because Buffer requires an HTTPS redirect
+and documents no custom scheme. It is safe because of PKCE: the code that
+crosses the browser is useless without the verifier, which never leaves the
+phone.
 
-**5. Turn the gate on.** The toggle refuses to arm without a chosen chat — a
-gate with nowhere to post would never open, which is a locked phone, not a
-feature.
+If the button instead says no client is registered, that is expected until
+someone registers a public app client with Buffer and puts its id in
+`core/connect/clients.js`. The gate still works without it — you just buy the
+window with having written rather than with a published post.
+
+**3. Pick a channel.** **Whatever you choose will receive every post you write
+to open your phone.** Choose accordingly. A channel marked *reminder only*
+(an Instagram personal profile, a Facebook group) does not publish by itself:
+Buffer sends you a reminder and you post by hand, so the gate's promise there
+is weaker and the list says so.
+
+**4. Turn the gate on.** Unlike the Beeper version, the toggle does **not**
+require a posting target. Requiring one meant anybody without it could not gate
+their phone at all.
 
 ## Testing it
 
@@ -92,7 +106,7 @@ adb shell input keyevent 26     # screen on
 
 Write past the minimum length and submit. What should happen:
 
-1. The message goes to your chosen Beeper chat
+1. The post goes to your chosen Buffer channel, if one is connected
 2. Only then does the window open
 3. The gate closes and you are on your home screen
 
@@ -107,31 +121,29 @@ adb logcat -s FreeRadicals
 
 Expect `device gate armed, waiting for an unlock`, then on unlock either
 `unlocked with a window still open, letting it through` or `unlocked with the
-gate closed, asking for something written`, then `Beeper accepted the message,
-id=…`.
+gate closed, asking for something written`.
 
 ## If it does not work
 
 | What you see | Why |
 |---|---|
-| "Beeper is not installed" with Beeper on screen | The `<queries>` entry is what makes Beeper visible on Android 11+. If this happens on a build that has it, Beeper changed its package name. |
-| Beeper installed, permitted, no chats | Beeper is not logged in. No permission prompt fixes this. |
+| The Connect button says no client is registered | Expected until a public Buffer app client exists and its id is in `core/connect/clients.js`. |
+| The browser opens Buffer but nothing comes back | The bounce page could not reach the app. Check the app is installed and `freeradicals://` is claimed; the page shows a manual **Open Free Radicals** button when the automatic hop fails. |
 | The gate never appears on unlock | The watcher is not running. Check the ongoing notification, then `adb logcat -s FreeRadicals` for `startWatching usageAccess=… overlay=…`. |
-| "Beeper did not accept the message" | `insert` returned null, which is Beeper's entire failure signal — there is no reason code. Check Beeper is logged in and the chat still exists. |
+| "Buffer did not accept the post" | Buffer's own message says why — a paused queue, a channel that wants reminder scheduling, or a post over that network's character limit. |
+| Connected yesterday, now asks to reconnect | The refresh token is single-use and rotates. A grant revoked at Buffer's end, or an interrupted refresh, ends the connection rather than retrying forever. |
 
 ## Known limits
 
-- **Text only.** Beeper's provider supports nothing else yet.
-- **"Sent" is not "delivered".** Beeper's docs do not say whether an accepted
-  message has left the device. The gate claims only that Beeper took it.
-- **Confirmation is weak on purpose.** After sending, the gate checks whether
-  the newest message in the room is yours with matching text. It deliberately
-  does *not* match Beeper's returned `messageId` against the `originalId`
-  column, because Beeper never documents those as the same value — and a wrong
-  guess there would mean a phone that refuses to unlock after a successful post.
+- **Text only.** No image upload yet; Buffer's API takes media only as a public
+  URL, which this has nowhere to put.
+- **"Accepted" is not "published".** A queued post goes out at the channel's
+  next slot, and a *reminder only* channel never publishes by itself. The gate
+  claims the post was accepted, which is all it can honestly claim.
 - **A reboot clears the gate** until the app runs once and the watcher restarts.
 - **Nothing here is compiled or run outside CI.** No environment this repo is
   worked on from can install the Android SDK, so the emulator smoke test is the
-  only behavioural check, and it does not exercise the Beeper path at all —
-  Beeper is not installed on the CI emulator. **The Beeper send and the unlock
-  trigger are both unverified until you run them on the Pixel.**
+  only behavioural check, and it does not touch the Buffer path at all — there
+  is no Buffer account on the CI emulator. **The OAuth round trip, the posting
+  call and the unlock trigger are all unverified until you run them on the
+  Pixel.**

@@ -1,6 +1,11 @@
 # Testing the phone gate on a Pixel
 
-Write something that posts through Beeper before the phone is yours again.
+Write something before the phone is yours again.
+
+Writing it copies the post to the clipboard and opens the composer for whichever
+network you pick on the block screen, so you paste and post in that app. Beeper
+is optional and stronger where it is set up: with a chat chosen, the message is
+sent through it first and a refusal opens nothing.
 
 ## What this actually does, and what it cannot
 

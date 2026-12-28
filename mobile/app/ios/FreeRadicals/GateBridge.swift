@@ -48,6 +48,36 @@ class GateBridge: NSObject {
         apply(next)
     }
 
+    /// Put the post on the clipboard, then open somewhere to paste it.
+    ///
+    /// The same contract as Android, with one difference worth stating: there
+    /// is no share-sheet fallback here. A share sheet needs a view controller
+    /// to present from, and this can be called with the app in the background,
+    /// so a null url copies and opens nothing rather than crashing on a
+    /// presenter that is not there. Facebook and Instagram publish no composer
+    /// link, so on iOS those networks get the clipboard and nothing else.
+    @objc(copyAndCompose:url:resolver:rejecter:)
+    func copyAndCompose(_ text: NSString,
+                        url: NSString?,
+                        resolver resolve: @escaping RCTPromiseResolveBlock,
+                        rejecter reject: @escaping RCTPromiseRejectBlock) {
+        UIPasteboard.general.string = text as String
+
+        guard let raw = url as String?, let target = URL(string: raw) else {
+            resolve(["copied": true, "opened": false])
+            return
+        }
+
+        // UIApplication is main-thread only, and its open() answers through a
+        // completion handler — so the result says what actually happened
+        // rather than what was attempted.
+        DispatchQueue.main.async {
+            UIApplication.shared.open(target, options: [:]) { opened in
+                resolve(["copied": true, "opened": opened])
+            }
+        }
+    }
+
     /// The phone-wide gate's own state.
     ///
     /// Without this the settings toggle would start at false every launch and

@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Linking, SafeAreaView, StatusBar, StyleSheet } from 'react-native';
+import { Linking, Platform, SafeAreaView, StatusBar, StyleSheet } from 'react-native';
 
 import { getPlatform } from '../../../core/index.js';
 import { composeIntent } from '../../bridge/appIds.js';
 import { BlockScreen } from '../../bridge/BlockScreen.jsx';
 import { useGate } from '../../bridge/useGate.js';
-import { android, beeper, deviceGate, gateBridge } from './native.js';
+import { android, beeper, compose, deviceGate, gateBridge } from './native.js';
 import { theme } from './theme.js';
 
 /**
@@ -41,22 +41,27 @@ export default function BlockOnly(props) {
    * the feature pointless.
    */
   const submit = useCallback(async (text, platformId) => {
-    if (!device) return gate.submitPost(text, platformId);
-
-    if (!room) {
-      return {
-        ok: false,
-        message: 'No Beeper chat is chosen yet. Pick one in Free Radicals, under Settings.',
-      };
+    // A Beeper chat, where one is set up, is still the strongest version of
+    // this: the window is bought by a message that provably left. It is no
+    // longer required, though. Requiring it meant someone who had not set
+    // Beeper up could not open their own phone at all, and a send that
+    // Beeper refused left the post stranded on a screen with no way out.
+    if (device && room) {
+      const result = await beeper.post(room, text);
+      if (!result.sent) return { ok: false, message: explain(result) };
     }
 
-    const result = await beeper.post(room, text);
-    if (!result.sent) return { ok: false, message: explain(result) };
+    const res = await gate.submitPost(text, platformId);
+    if (res && res.ok === false) return res;
 
-    // Sent, and possibly confirmed. `confirmed === false` means Beeper took the
-    // message but we could not find it in the room afterwards — worth saying,
-    // and not worth refusing over, since the send itself was accepted.
-    return gate.submitPost(text, platformId);
+    // The hand-off, after the window is earned and never as a condition of it.
+    // A prefilled composer link is a request the networks are free to ignore,
+    // so the clipboard is what actually carries the post across — and if
+    // nothing opens, the text is still in hand rather than lost with the
+    // screen that is about to close.
+    const platform = getPlatform(platformId);
+    await compose.handoff(text, composeIntent(platform, text, Platform.OS));
+    return res;
   }, [device, room, gate]);
 
   // The post bought a window, so this screen's job is done. Native closes the

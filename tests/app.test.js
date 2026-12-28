@@ -369,6 +369,43 @@ test('the gate service answers every start request, not just the first', () => {
     'promoting in onCreate answers only the first start; onStartCommand covers every one');
 });
 
+/**
+ * Leaving the block screen must cover the phone again, every time.
+ *
+ * The watcher dedupes with `lastBlocked` so that sitting in a blocked app
+ * costs one block screen rather than one a second. But in device mode the gate
+ * is closed continuously, so the branch that cleared `lastBlocked` — not
+ * watched, or the window is open — never ran, and every app got exactly one
+ * block per closed period. Press home a second time and the launcher was
+ * recognised as already covered: no block, phone usable, mid-post. Reported
+ * from a Pixel as "it's showing the screen even before I fully finish
+ * writing".
+ *
+ * The fix is to clear it when our own screen reaches the front, which is also
+ * the only moment that proves the previous block actually landed.
+ */
+test('leaving the block screen covers the phone again, not just the first time', () => {
+  const src = read('mobile/app/android/app/src/main/java/com/freeradicals/FeedGateService.kt');
+
+  const own = src.indexOf('foreground == packageName');
+  assert.ok(own > 0, 'the watcher must still ignore its own screen');
+
+  // The reset has to live in that branch, not merely somewhere in the file.
+  // Scoped to the closing brace rather than the next `return`, because prose in
+  // the comment contains the word and would cut the slice short.
+  const branch = src.slice(own, src.indexOf('\n        }', own));
+  assert.match(
+    branch, /lastBlocked = null/,
+    'seeing our own block screen must clear lastBlocked, or leaving it a second '
+    + 'time finds the app already marked as covered and nothing re-covers it',
+  );
+
+  // And the dedupe it protects must still be there: dropping it instead would
+  // relaunch the activity once a second.
+  assert.match(src, /if \(lastBlocked == foreground\) return/,
+    'the once-per-visit dedupe must stay; clearing it on our own screen is what makes it safe');
+});
+
 test('a refused promotion stops the service rather than crashing it', () => {
   const src = read('mobile/app/android/app/src/main/java/com/freeradicals/FeedGateService.kt');
 

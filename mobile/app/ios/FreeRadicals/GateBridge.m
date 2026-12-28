@@ -16,5 +16,9 @@ RCT_EXTERN_METHOD(presentAppPicker)
 RCT_EXTERN_METHOD(setDeviceGate:(BOOL)enabled roomId:(NSString *)roomId)
 RCT_EXTERN_METHOD(getDeviceGate:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
+RCT_EXTERN_METHOD(copyAndCompose:(NSString *)text
+                  url:(NSString *)url
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
 
 @end

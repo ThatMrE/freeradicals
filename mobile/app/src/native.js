@@ -164,6 +164,21 @@ export const deviceGate = {
  * a system picker (the app never learns what they picked), and ManagedSettings
  * raises the shield.
  */
+/**
+ * The hand-off: the post goes to the clipboard, and a composer opens.
+ *
+ * Deliberately separate from the gate. The window is bought by what was
+ * written, and this runs after that decision — so a composer that will not
+ * open, or a clipboard the system refuses, cannot cost someone a window they
+ * already earned.
+ */
+export const compose = {
+  async handoff(text, url) {
+    if (!Native || !Native.copyAndCompose) return { copied: false, opened: false };
+    return Native.copyAndCompose(text, url ?? null);
+  },
+};
+
 export const ios = {
   async isAuthorized() {
     if (Platform.OS !== 'ios' || !Native) return false;

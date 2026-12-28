@@ -99,7 +99,28 @@ class FeedGateService : Service() {
             }
             return
         }
-        if (foreground == packageName) return
+        if (foreground == packageName) {
+            // Our own block screen is in front, so forget what we last covered.
+            //
+            // Without this, `lastBlocked` survives for as long as the gate
+            // stays closed, and the dedupe below then grants every app exactly
+            // one block per closed period. Leave the block screen a second
+            // time — home button, or an app handing you back — and the watcher
+            // recognised the launcher it had already covered and returned
+            // without covering it again. The phone was simply usable, mid-post,
+            // which is the one thing the device gate exists to prevent. It made
+            // `moveTaskToBack` in BlockActivity.onBackPressed an effective
+            // dismissal too, despite the comment there saying back must never
+            // be one.
+            //
+            // Clearing it here rather than on a timer is what keeps the dedupe
+            // honest: it only fires once our screen has actually reached the
+            // front, so a block that is still on its way cannot be issued
+            // twice, and a user sitting in a blocked app is still covered once
+            // rather than once a second.
+            lastBlocked = null
+            return
+        }
 
         // With the phone-level gate on and closed, every app counts — the
         // launcher included. That is how the home button is answered without

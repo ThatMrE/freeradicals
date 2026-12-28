@@ -128,14 +128,23 @@ unlocked.
 | --- | --- | --- |
 | How it covers | Overlay, re-covering in about a second | Screen Time shield over every app and web category |
 | Reaches the home screen | Yes | Yes, except Screen Time's *Always Allowed* |
-| What buys the window | A message that provably left through Beeper | Having written |
+| What buys the window | Having written — or, with a Beeper chat set up, a message that provably left | Having written |
 | Gates the unlock itself | No | No |
 
-**Android posts through Beeper.** Beeper's Android ContentProvider is the only
-documented on-device send path; the message goes out as you, through whichever
-network that chat bridges. Beeper first, window second — a refused send opens
-nothing. Beeper labels that API experimental, so every call fails toward "could
-not confirm" rather than toward "you posted".
+**Both platforms hand the post off.** Writing it puts the text on the clipboard
+and opens the composer for whichever network you picked, so the post goes out as
+you, in that network's own app. The link is the optional half: networks drop a
+prefilled `text` parameter when it opens in their app rather than the browser,
+and YouTube's composer takes no parameter at all. The clipboard is what actually
+survives the hand-off, so it is written first and unconditionally.
+
+**Android can also post through Beeper**, where a chat is set up. Beeper's
+Android ContentProvider is the only documented on-device send path, and it is
+the stronger version of this: Beeper first, window second, and a refused send
+opens nothing. It is no longer required, because requiring it meant someone
+without Beeper could not open their own phone at all. Beeper labels that API
+experimental, so every call fails toward "could not confirm" rather than toward
+"you posted".
 
 **iOS cannot post through Beeper at all.** Beeper's only documented
 programmatic send paths are its Desktop API, bound to `127.0.0.1`, and that

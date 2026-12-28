@@ -11,3 +11,9 @@ site/downloads/
 # gradle build output
 build/
 .gradle/
+
+# Built APKs. CI produces one on every push and they are ~29 MB each, so a
+# blanket `git add -A` after fetching one to test would commit a build
+# artifact into the history for good. Sideloadable builds belong on the
+# releases page, not in the tree.
+*.apk
